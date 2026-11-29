@@ -65,15 +65,22 @@ end
 function T.addSleepDino(mountKey, x, y)
     local m = Data.mounts[mountKey]
     local id = Host.entity.new(m.sleep, x, y, 0)
-    Host.entity.setScale(id, Config.dinoScale, Config.dinoScale, 1)
-    local zid = Host.entity.new(Config.sprites.zzz, x, y + 1.1 * Config.dinoScale, -.4)
+    local scale = Config.dinoScale * Config.mount.groundScale
+    Host.entity.setScale(id, scale, scale, 1)
+    local height = m.artistPose and Host.entity.getSpriteHeight(id)
+    local range = Config.mount.range * (height and height / Config.mount.referenceHeight or 1)
+    -- Artist mounts pivot 40% above their tail. Place the marker past the head.
+    local markerHeight = height and height * .60 + .18 or 1.1 * Config.dinoScale
+    local zid = Host.entity.new(Config.sprites.zzz, x, y + markerHeight, -.4)
     Host.entity.setOrder(zid, math.floor(-y * 8 + .5) + 1)
     -- 换乘范围圈（反馈1）：圈内按 K 就能换，玩家一眼看到可换位置
     local rid = Host.entity.new(Config.sprites.ring, x, y, -.15)
-    local rd = Config.mount.range * 2
+    local rd = range * 2
     Host.entity.setScale(rid, rd, rd, 1)
+    -- Ground marker stays behind animals crossing its far edge.
+    Host.entity.setOrder(rid, math.floor(-(y + range) * 8) - 1)
     local it = {
-        type = "mount", kind = mountKey, class = "mount", mount = true,
+        type = "mount", range = range, markerHeight = markerHeight, kind = mountKey, class = "mount", mount = true,
         x = x, y = y, radius = .95, id = id, zzz = zid, ring = rid, dead = false,
     }
     T.items[#T.items + 1] = it
@@ -384,11 +391,11 @@ function T.update(dt, P)
                 < (P.radius + it.radius) ^ 2
             if overlap and isTreeBlock(it) then treeOverlap = true end
             if it.type == "mount" and it.zzz and Host.entity.exists(it.zzz) then
-                Host.entity.setPos(it.zzz, it.x, it.y + 1.1 * Config.dinoScale + math.sin(now * 2 + it.y) * .08, -.4)
+                Host.entity.setPos(it.zzz, it.x, it.y + it.markerHeight + math.sin(now * 2 + it.y) * .08, -.4)
                 Host.entity.setOrder(it.zzz, math.floor(-it.y * 8 + .5) + 1)
             end
             if it.type == "mount" and it.ring and Host.entity.exists(it.ring) then
-                local k = Config.mount.range * 2 * (1 + .035 * math.sin(now * 2.2 + it.y))
+                local k = it.range * 2 * (1 + .035 * math.sin(now * 2.2 + it.y))
                 Host.entity.setScale(it.ring, k, k, 1)
             end
             if (it.type == "egg" or it.type == "fruit") then
@@ -460,7 +467,7 @@ function T.findMountsNear(x, y, r)
     local out = {}
     for i = 1, #T.items do
         local it = T.items[i]
-        if it.type == "mount" and not it.dead and U.dist2(it.x, it.y, x, y) < r * r then
+        if it.type == "mount" and not it.dead and U.dist2(it.x, it.y, x, y) < (r or it.range) ^ 2 then
             out[#out + 1] = it
         end
     end

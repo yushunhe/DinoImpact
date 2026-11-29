@@ -41,6 +41,16 @@ Regenerate the aligned 40×48 px rider sprites with `python3 tools/art/make_ride
 adaptation of the artist's rider, and adds the visible arrows for each count.
 Import at 32 pixels per unit with Point filtering and a saddle pivot at (0.5, 0.34).
 
+Rebuild the artist's Ornithomimus (mount_comps_*), Triceratops (mount_trike_*)
+and Ankylosaurus (mount_ankylo_*) with `python tools/art/make_mount_poses.py`
+(Pillow). The transparent originals live in tools/art/dinosaur-poses/.
+Each pair shares a fixed crop and alternates during mounted and wild movement.
+ornithomimus-plumage.png and
+triceratops-shaded.png are the detailed artist adaptations. Resting poses close
+the eyes on the same registered body. Import at 64 pixels per unit, Point,
+uncompressed, pivot (0.5, 0.40). Each swap point measures the scaled sprite
+in Unity to set its ring diameter, interaction radius and marker height.
+
 Current vegetation set
 ----------------------
 Rebuild the current plant sprites, fern beds, and grove compositions with

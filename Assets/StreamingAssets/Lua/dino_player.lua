@@ -122,9 +122,13 @@ local function cameraFollow(dt)
     Host.camera.set2d(P.cam.x, P.cam.y, P.cam.size)
 end
 
-local function setRiderSprite()
+local function riderSpriteName()
     local poses = P.shootPoseT > 0 and Config.sprites.riderShoot or Config.sprites.riderIdle
-    local name = poses[P.arrows]
+    return poses[P.arrows]
+end
+
+local function setRiderSprite()
+    local name = riderSpriteName()
     if P.riderSprite ~= name then
         Host.entity.setSprite(P.riderId, name)
         P.riderSprite = name
@@ -136,7 +140,7 @@ local function syncRider(mountY, tilt, airScale, visible)
     local bodyScale = Config.dinoScale * airScale
     local seat = (P.spriteSet.riderSeat or Config.rider.seat) * bodyScale
     local angle = -tilt * U.rad
-    local scale = Config.rider.scale * bodyScale
+    local scale = (P.spriteSet.artistPose and Config.rider.artistMountScale or Config.rider.scale) * bodyScale
     setRiderSprite()
     Host.entity.setPos(P.riderId, P.x + math.sin(angle) * seat, mountY + math.cos(angle) * seat, -.3)
     Host.entity.setRot(P.riderId, 0, 0, tilt)
@@ -191,8 +195,8 @@ function P.reset()
     P.shadowId = Host.entity.new(Config.sprites.shadow, shadowX(), shadowY(), .2)
     Host.entity.setScale(P.shadowId, 1.05 * Config.dinoScale, .9 * Config.dinoScale, 1)
     P.id = Host.entity.new(P.spriteSet.idle, P.x, P.y, 0)
-    Host.entity.setScale(P.id, 1.08 * Config.dinoScale, 1.08 * Config.dinoScale, 1)
-    P.riderSprite = Config.sprites.riderIdle[P.arrows]
+    Host.entity.setScale(P.id, Config.mount.groundScale * Config.dinoScale, Config.mount.groundScale * Config.dinoScale, 1)
+    P.riderSprite = riderSpriteName()
     P.riderId = Host.entity.new(P.riderSprite, P.x, P.y, -.3)
     syncRider(P.y, 0, 1, true)
     cameraSnap()
@@ -202,6 +206,7 @@ end
 function P.setMountSprites(set)
     P.spriteSet = set
     setSprite(set.idle)
+    if P.riderId then setRiderSprite() end
 end
 
 -- A pressed: one step left. D pressed: one step right. W: snap to 中.
@@ -437,7 +442,7 @@ function P.update(dt)
     if P.id then
         Host.entity.setPos(P.id, P.x, mountY, -0.2)
         Host.entity.setRot(P.id, 0, 0, tilt)
-        local scale = 1.08 * Config.dinoScale * airScale
+        local scale = Config.mount.groundScale * Config.dinoScale * airScale
         Host.entity.setScale(P.id, scale, scale, 1)
         Host.entity.setVisible(P.id, visible)
     end

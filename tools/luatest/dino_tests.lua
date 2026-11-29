@@ -68,7 +68,8 @@ check(countEntities() > 5, "scenery spawned")
 io.write("start run / default mount\n")
 check(host._debug.click("menu_start"), "start button works")
 check(Game.state == "playing", "click starts the run")
-check(M.current.key == "comps", "default ride is a compsognathus (1.2.7)")
+check(M.current.key == "comps" and Data.mounts.comps.label == "ORNITHOMIMUS",
+    "default ride is an Ornithomimus (1.2.7)")
 check(P.hp == 3, "run starts with 3 hearts")
 check(P.arrows == 3, "run starts with 3 stored arrows")
 Game.debugClearTrack()
@@ -198,7 +199,7 @@ io.write("character scale and saddle alignment\n")
 startFresh()
 local entities = host._debug.entities()
 local sleeping = T.addSleepDino("trike", P.x, P.y)
-check(entities[sleeping.id].scale[1] == Config.dinoScale, "sleeping mount uses the dinosaur scale")
+local restingScale = entities[sleeping.id].scale[1]
 D.spawnEvent("para", P, P.y + 15)
 local wild = D.enemies[#D.enemies]
 check(entities[wild.id].scale[1] == Config.dinoScale, "wild dinosaurs use the same scale")
@@ -208,15 +209,57 @@ local function checkMountedScale(airScale)
     local mount = entities[P.id]
     local rider = entities[P.riderId]
     local factor = Config.dinoScale * airScale
-    check(math.abs(mount.scale[1] - 1.08 * factor) < .001
-        and math.abs(rider.scale[1] - Config.rider.scale * factor) < .001
+    check(math.abs(mount.scale[1] - restingScale * airScale) < .001
+        and math.abs(rider.scale[1] - Config.rider.artistMountScale * factor) < .001
         and math.abs(rider.y - mount.y - Data.mounts.trike.riderSeat * factor) < .001,
         "mount, rider and saddle position scale together at air scale " .. airScale)
 end
 checkMountedScale(1)
+check(riderSprite() == "rider", "switching to the trike keeps the default rider pose")
+step(.05, { shoot = true })
+check(riderSprite() == "rider_shoot_2", "the trike uses the default release pose")
 P:fly(1)
 step(.05)
 checkMountedScale(1.4)
+startFresh()
+step(.05)
+check(riderSprite() == "rider" and math.abs(host._debug.entities()[P.riderId].scale[1]
+    - Config.rider.artistMountScale * Config.dinoScale) < .001,
+    "the Ornithomimus uses the shared artist reference rider size")
+
+io.write("artist dinosaur poses\n")
+for _, kind in ipairs({ "comps", "trike", "ankylo" }) do
+    startFresh()
+    D.spawnEvent(kind, P, P.y + 10)
+    local enemy = D.enemies[#D.enemies]
+    local visual = host._debug.entities()[enemy.id]
+    local run = Data.mounts[kind].run
+    check(visual.kind == run[1], kind .. " starts with the artist's first stride")
+    local angle = math.rad(visual.rot[3])
+    local forwardSpeed = enemy.overtaker and 1 or (enemy.vy or 0)
+    check(-math.sin(angle) * (enemy.vx or 0) + math.cos(angle) * forwardSpeed > 0,
+        kind .. " faces its direction of travel")
+    local sleeper = T.addSleepDino(kind, P.x + 4, P.y + 4)
+    local ring = host._debug.entities()[sleeper.ring]
+    local height = host.entity.getSpriteHeight(sleeper.id)
+    check(visual.scale[1] == host._debug.entities()[sleeper.id].scale[1],
+        kind .. " has the same ground scale while wild and resting")
+    check(math.abs(sleeper.range - Config.mount.range * height / Config.mount.referenceHeight) < .001
+        and math.abs(ring.scale[1] - 2 * sleeper.range) < .001, kind .. " ring fits its body")
+    check(#T.findMountsNear(sleeper.x + sleeper.range - .01, sleeper.y) == 1
+        and #T.findMountsNear(sleeper.x + sleeper.range + .01, sleeper.y) == 0,
+        kind .. " mount prompt uses its own ring radius")
+    steps(3, .04)
+    check(#run == 2 and visual.sprite == run[2], kind .. " alternates between its two strides")
+    local resting = host._debug.entities()[sleeper.id]
+    check((resting.sprite or resting.kind) == Data.mounts[kind].sleep,
+        kind .. " stays in its resting pose at the swap point")
+    P.x, P.y = sleeper.x, sleeper.y
+    step(.05, { mount = true })
+    local mounted = host._debug.entities()[P.id]
+    check(M.current.key == kind and mounted.scale[1] == resting.scale[1],
+        kind .. " keeps its ground scale after mounting")
+end
 
 io.write("arrow flight matches the heading (箭头朝向=玩家偏转方向)\n")
 startFresh()
@@ -242,7 +285,7 @@ local e = keepOnlyLast()
 e.x, e.y, e.vx, e.vy = P.x, P.y + 2, 0, 0
 step(.05, { shoot = true })
 steps(8, .05)
-check(D.kills == 1, "one arrow kills a compsognathus (def 1)")
+check(D.kills == 1, "one arrow kills an Ornithomimus (def 1)")
 check(D.countEnemies() == 0, "its body leaves the field")
 startFresh()
 D.spawnEvent("trike", P, P.y + 2)

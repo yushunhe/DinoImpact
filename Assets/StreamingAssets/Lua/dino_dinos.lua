@@ -26,7 +26,16 @@ local function add(list, kind, x, y, radius, data)
     d.radius = radius
     d.t = d.t or 0
     d.id = Host.entity.new(d.sprite or kind, x, y, 0)
-    if list == Dino.enemies then Host.entity.setScale(d.id, Config.dinoScale, Config.dinoScale, 1) end
+    if list == Dino.enemies then
+        local species = Data.enemies[kind]
+        d.run = species and species.run
+        local scale = Config.dinoScale * (d.run and Config.mount.groundScale or 1)
+        Host.entity.setScale(d.id, scale, scale, 1)
+        if d.run then
+            d.rotZ = -math.deg(U.atan2(d.vx or 0, d.vy or 0))
+            d.frame = 1
+        end
+    end
     if d.rotZ then Host.entity.setRot(d.id, 0, 0, d.rotZ) end
     list[#list + 1] = d
     return d
@@ -335,6 +344,13 @@ function Dino.update(dt, P, T)
     while i <= #Dino.enemies do
         local e = Dino.enemies[i]
         e.t = e.t + dt
+        if e.run then
+            local frame = 1 + math.floor(e.t / Config.player.animRate) % #e.run
+            if frame ~= e.frame then
+                Host.entity.setSprite(e.id, e.run[frame])
+                e.frame = frame
+            end
+        end
         local gone = e.y < cull or e.y > P.y + Config.spawn.ahead + 16
             or math.abs(e.x - P.x) > Config.world.cullX
 

@@ -220,6 +220,8 @@ C.groveField = {
 -- 换乘判定（1.2.7 调整版 + 1113 反馈）：睡觉恐龙不伤害玩家、可被射杀；
 -- 进入 range 即出绳索提示，按 K 就能换（不看朝向）。
 C.mount = {
+    groundScale = 1.08,
+    referenceHeight = 4.5,  -- world height at which the ring uses the base range
     range = 5.5,        -- 1113 反馈：判断距离再放大，且有绳索实体特效提示
 }
 
@@ -235,6 +237,7 @@ C.player = {
 C.rider = {
     shootPoseTime = .16,
     scale = .88,  -- relative to dinoScale
+    artistMountScale = .51,  -- shared rider size from the artist's scale references
     seat = .30,
 }
 

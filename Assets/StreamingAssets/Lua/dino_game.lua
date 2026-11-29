@@ -74,7 +74,7 @@ end
 function Game.startRun()
     clearWorld()
     P.reset()
-    M.reset(P)              -- default mount: compsognathus (1.2.7)
+    M.reset(P)              -- default mount: Ornithomimus (1.2.7)
     W.reset(P)
     T.reset(P)
     T.onPickup = function(kind) M.onFruit(kind) end

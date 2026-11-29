@@ -41,15 +41,18 @@ D.items = {
 
 -- ---------------------------------------------------------------- enemies
 -- def: arrows needed (0 = cannot be shot).  contact: how it hurts the player.
+local compsRun = { "mount_comps_run0", "mount_comps_run1" }
+local trikeRun = { "mount_trike_run0", "mount_trike_run1" }
+local ankyloRun = { "mount_ankylo_run0", "mount_ankylo_run1" }
 D.enemies = {
     comps = {
-        label = "GALLIMIMUS", sprite = "enemy_comps", radius = .55, def = 1,
+        label = "ORNITHOMIMUS", sprite = compsRun[1], run = compsRun, radius = .55, def = 1,
         contact = "hit",
         patterns = { "strafe", "wall" },
     },
     trike = {
         -- 1113 反馈：体型更大、速度放慢、路径偏纵（少跟人），成群同似鸟龙
-        label = "TRICERATOPS", sprite = "enemy_trike", radius = 1.15, def = 2,
+        label = "TRICERATOPS", sprite = trikeRun[1], run = trikeRun, radius = 1.15, def = 2,
         contact = "hit",
         patterns = { "charge", "wall" },
     },
@@ -66,7 +69,7 @@ D.enemies = {
         scatterR = 3.4,    -- 1113 反馈：更近才炸开，四散感更强
     },
     ankylo = {
-        label = "ANKYLOSAURUS", sprite = "enemy_ankylo", radius = .85, def = 3,
+        label = "ANKYLOSAURUS", sprite = ankyloRun[1], run = ankyloRun, radius = .85, def = 3,
         contact = "hit",
         lead = { 6, 9 },   -- 1113 反馈：超车后保持更远距离，别贴脸
     },
@@ -98,23 +101,26 @@ D.enemyWeights = {
 -- 物种）、会被追逐暴龙一口吞掉。Space 发动技能；uses 由能量果实/换乘重置。
 D.mounts = {
     comps = {
-        label = "COMPSOGNATHUS", speedMul = 1.00, uses = 1, def = 1,
+        label = "ORNITHOMIMUS", speedMul = 1.00, uses = 1, def = 1,
+        riderSeat = .54, artistPose = true,
         active = "boost",  passive = nil,
-        run = { "mount_comps_run0", "mount_comps_run1" },
+        run = compsRun,
         idle = "mount_comps_run0", sleep = "mount_comps_sleep",
         boostMul = 2.2, boostDur = 2.5,     -- 1113：持续加长（配特效见 player）
     },
     trike = {
-        label = "TRICERATOPS", speedMul = .92, uses = 1, def = 2, riderSeat = .82,
+        label = "TRICERATOPS", speedMul = .92, uses = 1, def = 2,
+        riderSeat = .30, artistPose = true,
         active = "charge", passive = nil,
-        run = { "mount_trike_run0", "mount_trike_run1" },
+        run = trikeRun,
         idle = "mount_trike_run0", sleep = "mount_trike_sleep",
         chargeDur = 3.5,                    -- 1113：持续加长
     },
     ankylo = {
-        label = "ANKYLOSAURUS", speedMul = .88, uses = 1, def = 3, riderSeat = .86,
+        label = "ANKYLOSAURUS", speedMul = .88, uses = 1, def = 3,
+        riderSeat = .59, artistPose = true,
         active = "charge", passive = nil,
-        run = { "mount_ankylo_run0", "mount_ankylo_run1" },
+        run = ankyloRun,
         idle = "mount_ankylo_run0", sleep = "mount_ankylo_sleep",
         chargeDur = 3.5,                    -- 1113：持续加长
     },

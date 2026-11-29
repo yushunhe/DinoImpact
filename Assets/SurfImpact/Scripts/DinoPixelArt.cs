@@ -28,8 +28,10 @@ namespace DinoImpact
         /// </summary>
         static Sprite Repivot(Sprite raw, string name)
         {
-            // Rider frames already have a shared saddle pivot in the importer.
-            if (name == "rider" || name.StartsWith("rider_")) return raw;
+            // The artist's overhead poses pivot under the body, ahead of the tail.
+            if (name == "rider" || name.StartsWith("rider_") ||
+                name.StartsWith("mount_comps_") || name.StartsWith("mount_trike_") ||
+                name.StartsWith("mount_ankylo_")) return raw;
             Vector2 pivot = new Vector2(.5f, .5f);
             if (name.StartsWith("dino_") || name.StartsWith("mount_") ||
                 name.StartsWith("enemy_"))

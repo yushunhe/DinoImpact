@@ -33,7 +33,7 @@ local function applyMount(key, P)
     local d = Data.mounts[key]
     M.current = { key = key, uses = d.uses }
     P.mountMul = d.speedMul
-    P.setMountSprites({ run = d.run, idle = d.idle, riderSeat = d.riderSeat })
+    P.setMountSprites(d)
     -- 驰龙被动：一箭变三箭（仍只消耗 1 支，1113 反馈）
     P.shotSpread = (d.passive == "spread")
     -- 鸭嘴龙：崽替玩家挡刀（1.2.7 护盾），"次数"即崽数
@@ -135,7 +135,7 @@ function M.update(dt, P, T)
     -- nearest sleeping dinosaur is mountable, from any heading, even behind.
     M.prompt = nil
     if P.alive then
-        local near = T.findMountsNear(P.x, P.y, Config.mount.range)
+        local near = T.findMountsNear(P.x, P.y)
         local best, bestD = nil, nil
         for i = 1, #near do
             local it = near[i]
@@ -147,7 +147,7 @@ function M.update(dt, P, T)
 
     -- 绳索提示实体（1113 反馈）：范围里有睡觉龙就在它头顶晃绳子
     if M.prompt then
-        local ropeY = M.prompt.y + 1.5 * Config.dinoScale
+        local ropeY = M.prompt.y + M.prompt.markerHeight + .4 * Config.dinoScale
         if not M.ropeId or not Host.entity.exists(M.ropeId) then
             M.ropeId = Host.entity.new(Config.sprites.rope, M.prompt.x, ropeY, -.5)
         end
@@ -170,7 +170,8 @@ function M.update(dt, P, T)
         -- 旧恐龙留在原地，逐渐退出视野
         local dOld = Data.mounts[M.current.key]
         local stray = Host.entity.new(dOld.idle, P.x, P.y, 0)
-        Host.entity.setScale(stray, Config.dinoScale, Config.dinoScale, 1)
+        local scale = Config.mount.groundScale * Config.dinoScale
+        Host.entity.setScale(stray, scale, scale, 1)
         M.strays[#M.strays + 1] = stray
         Dino.dropSleepMount(it)   -- 射杀目标随之消失（不算击杀数）
         T.removeMount(it)

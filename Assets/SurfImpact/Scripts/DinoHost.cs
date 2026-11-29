@@ -274,6 +274,11 @@ namespace DinoImpact
                 e.go.transform.localScale = new Vector3(x, y, z);
                 return DynValue.Nil;
             }));
+            entity.Set("getSpriteHeight", Fn((s, a) =>
+            {
+                var e = Get(IntArg(a, 0));
+                return DynValue.NewNumber(e?.sprite != null ? e.sprite.bounds.size.y : 0f);
+            }));
             entity.Set("setRot", Fn((s, a) =>
             {
                 var e = Get(IntArg(a, 0));
