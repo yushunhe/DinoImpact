@@ -977,19 +977,19 @@ end
 
 -- pure selection: player first, nearest first, capped, range-limited
 local player = { x = 0, y = 0, kind = "player", seed = 0 }
-local near = { x = 2, y = 0, kind = "egg", seed = 1 }
+local near = { x = 2, y = 0, kind = "fruit", seed = 1 }
 local far = { x = 9, y = 0, kind = "fruit", seed = 2 }
-local outOfRange = { x = 100, y = 0, kind = "egg", seed = 3 }
+local outOfRange = { x = 100, y = 0, kind = "fruit", seed = 3 }
 -- sources[1] is the player by contract
 local picked = Light.pickLights(srcs({ player, far, near, outOfRange }), 8, 30)
 check(#picked == 3, "out-of-range sources are dropped (got " .. #picked .. ")")
 check(picked[1].x == 0 and picked[1].y == 0 and picked[1].r == Lc.sources.player.radius,
     "the player light is always first")
-check(picked[2].x == 2, "the nearer egg is picked before the farther fruit")
+check(picked[2].x == 2, "the nearer fruit is picked first")
 check(picked[3].x == 9, "the farther fruit follows")
 
 local crowd = { player }
-for i = 1, 14 do crowd[#crowd + 1] = { x = i * .5, y = 0, kind = "egg", seed = i } end
+for i = 1, 14 do crowd[#crowd + 1] = { x = i * .5, y = 0, kind = "fruit", seed = i } end
 local capped = Light.pickLights(crowd, Lc.maxLights, 30)
 check(#capped == Lc.maxLights, "light count is capped at maxLights (" .. #capped .. "/" .. Lc.maxLights .. ")")
 
@@ -1018,6 +1018,14 @@ check(math.abs(ls.flat[1] - px0) < 1e-6 and math.abs(ls.flat[2] - py0) < 1e-6,
     "the first light is centred on the player (start-of-frame position)")
 check(ls.flat[3] == Lc.sources.player.radius, "the first light uses the player radius")
 check(ls.n <= Lc.maxLights, "the game never sends more than maxLights lights")
+
+local unlitEgg = T.addEgg(P.x + 4, P.y + 3)
+local litFruit = T.addFruit("fruit_energy", P.x - 4, P.y + 3)
+step(.05)
+ls = host._debug.lights()
+check(unlitEgg and host._debug.entities()[unlitEgg.id] and litFruit
+    and ls.n == 2 and ls.flat[8] == litFruit.x and ls.flat[10] == Lc.sources.fruit.radius,
+    "a visible egg emits no light or halo while the fruit still glows")
 
 Game.enterMenu()
 step(.05)

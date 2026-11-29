@@ -110,10 +110,9 @@ C.light = {
     transition = 2.0,     -- 时段切换的过渡秒数（0 = 瞬切）
     -- 局部光源（第 2 步）。maxLights 必须与 Surf/Sprite 里的数组长度一致（8）。
     maxLights = 8,
-    pickRange = 30,       -- 只取离玩家这个距离内的蛋/果实（玩家光永远在）
+    pickRange = 30,       -- 只取离玩家这个距离内的发光道具（玩家光永远在）
     sources = {
         player = { radius = 6,   color = { 1, .86, .60 },  intensity = .52, flicker = .04 },
-        egg    = { radius = 3.5, color = { 1, .95, .75 },  intensity = .8, flicker = .08 },
         fruit  = { radius = 3,   color = { .70, 1, .60 },  intensity = .7, flicker = .10 },
     },
     -- 光晕（第 3 步）：每盏光一个柔光圆盘，直径 = 半径 * scale，不透明度 = 强度 * alpha。

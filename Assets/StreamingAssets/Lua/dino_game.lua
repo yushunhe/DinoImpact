@@ -27,11 +27,11 @@ local function clearWorld()
     Host.entity.clear()
 end
 
--- 光源候选（第 2 步）：玩家在第一位，其后是未被吃掉的蛋与果实。
+-- 玩家光源在第一位，其后是未拾取的发光道具。
 local function lightSources()
     local out = { { x = P.x, y = P.y, kind = "player", seed = 0 } }
     for _, it in ipairs(T.items) do
-        if not it.dead and (it.type == "egg" or it.type == "fruit") then
+        if not it.dead and Config.light.sources[it.type] then
             out[#out + 1] = { x = it.x, y = it.y, kind = it.type, seed = it.phase or 0 }
         end
     end
