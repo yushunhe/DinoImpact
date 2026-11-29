@@ -45,8 +45,9 @@ Rebuild the artist's Ornithomimus (mount_comps_*), Triceratops (mount_trike_*)
 and Ankylosaurus (mount_ankylo_*) with `python tools/art/make_mount_poses.py`
 (Pillow). The transparent originals live in tools/art/dinosaur-poses/.
 Each pair shares a fixed crop and alternates during mounted and wild movement.
-ornithomimus-plumage.png and
-triceratops-shaded.png are the detailed artist adaptations. Resting poses close
+ornithomimus-plumage.png is the detailed Ornithomimus adaptation.
+The two sanjiaolong drawings supply the Triceratops poses. The shaded
+adaptation supplies skin colors. Resting poses close
 the eyes on the same registered body. Import at 64 pixels per unit, Point,
 uncompressed, pivot (0.5, 0.40). Each swap point measures the scaled sprite
 in Unity to set its ring diameter, interaction radius and marker height.
