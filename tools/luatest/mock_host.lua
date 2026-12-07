@@ -68,7 +68,8 @@ function M.new()
             local e = entity(id)
             if not e then return 0 end
             local heights = { mount_comps_sleep = 180 / 64, mount_trike_sleep = 198 / 64,
-                              mount_ankylo_sleep = 162 / 64 }
+                              mount_ankylo_sleep = 162 / 64, mount_dein_sleep = 194 / 64,
+                              mount_pter_sleep = 136 / 64 }
             return (heights[e.sprite or e.kind] or 1) * e.scale[2]
         end,
         setColor = function(id, c)

@@ -46,7 +46,6 @@ local P = {
 
     -- mount-facing state written by dino_mount
     mountMul = 1,
-    shotSpread = false,   -- 骑驰龙时：一箭变三箭
     fxT = 0,              -- 技能状态特效节拍器
     spriteSet = { run = { "dino_run0", "dino_run1" }, idle = "dino_idle" },
 
@@ -185,7 +184,7 @@ function P.reset()
     P.blockT = 0
     P.effectCd = 0
     P.arrows, P.arrowT, P.shootPoseT = A.max, 0, 0
-    P.braking, P.shotSpread, P.fxT = false, false, 0
+    P.braking, P.fxT = false, 0
     P.mountMul = 1
     P.animT, P.frame = 0, 0
     P.spriteName = nil
@@ -205,6 +204,8 @@ end
 
 function P.setMountSprites(set)
     P.spriteSet = set
+    P.tailWhip = nil
+    P.frame, P.animT, P.shootPoseT = 0, 0, 0
     setSprite(set.idle)
     if P.riderId then setRiderSprite() end
 end
@@ -328,14 +329,14 @@ function P:shoot()
     P.arrows = P.arrows - 1
     P.shootPoseT = Config.rider.shootPoseTime
     if P.arrows == A.max - 1 then P.arrowT = A.regen end
-    local a = headingAngle()
-    -- 骑驰龙时强化为三箭扇形，仍只消耗一支（1113 反馈）
-    local offs = P.shotSpread and { -A.spreadDeg, 0, A.spreadDeg } or { 0 }
-    for _, o in ipairs(offs) do
-        local r = (a + o) * U.rad
-        Dino.spawnArrow(P.x, P.y + .4, math.sin(r), math.cos(r))
-    end
+    local a = headingAngle() * U.rad
+    Dino.spawnArrow(P.x, P.y + .4, math.sin(a), math.cos(a))
     return true
+end
+
+function P:startFeatherWhip(target)
+    local heading = U.atan2(target.x - self.x, target.y - self.y)
+    Dino.startTailWhip(self, heading, -headingAngle(), target)
 end
 
 function P:collectEgg()
@@ -400,8 +401,11 @@ function P.update(dt)
         if P.animT >= rate then
             P.animT = P.animT - rate
             P.frame = (P.frame + 1) % #P.spriteSet.run
-            setSprite(P.spriteSet.run[P.frame + 1])
         end
+    end
+    local frames = P.spriteSet.run
+    if P.flyT > 0 and P.spriteSet.fly then
+        frames = P.spriteSet.fly
     end
 
     -- 1113 反馈：技能/受幻状态要有明显特效
@@ -436,6 +440,10 @@ function P.update(dt)
         end
     end
     local mountY = P.y + (air > 0 and .5 or 0)
+    local fireFrame
+    tilt, fireFrame = Dino.stepTailWhip(P, dt, P.x, mountY,
+        Config.mount.groundScale * Config.dinoScale * airScale, tilt, false)
+    setSprite(fireFrame and P.spriteSet.fire[fireFrame] or frames[P.frame + 1])
     -- Only a grounded stun flashes, and the mount and rider flash together.
     local blink = P.invulnT > 0 and P.stunned and air <= 0
     local visible = not blink or math.floor(Host.time() / R.blinkRate) % 2 == 0

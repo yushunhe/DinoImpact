@@ -34,8 +34,6 @@ local function applyMount(key, P)
     M.current = { key = key, uses = d.uses }
     P.mountMul = d.speedMul
     P.setMountSprites(d)
-    -- 驰龙被动：一箭变三箭（仍只消耗 1 支，1113 反馈）
-    P.shotSpread = (d.passive == "spread")
     -- 鸭嘴龙：崽替玩家挡刀（1.2.7 护盾），"次数"即崽数
     if d.passive == "shield" then
         P.onShield = function()
@@ -100,8 +98,17 @@ local function passives(dt, P)
     if d.passive == "devour" then
         -- 靠近可被击杀的恐龙时直接一口吞掉（睡觉龙也算，1113 反馈）
         Dino.killNear(P.x, P.y + .6, d.devourR, true)
+    elseif d.passive == "feather" then
+        local current = M.current
+        current.featherCooldown = math.max(0, (current.featherCooldown or 0) - dt)
+        if current.featherCooldown <= 0 and P.alive and not P.tailWhip then
+            local target = Dino.findFeatherTarget(P.x, P.y, Config.feather.targetRange)
+            if target then
+                P:startFeatherWhip(target)
+                current.featherCooldown = Config.feather.cooldown
+            end
+        end
     end
-    -- "spread"（驰龙三箭）在 P:shoot 里生效，"shield"（似鸟龙护盾）在 P:hurt 里生效
 end
 
 -- ------------------------------------------------------------------ chicks

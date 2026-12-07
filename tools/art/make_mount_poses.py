@@ -86,6 +86,99 @@ def export(species, poses, size, shading=None):
             frame.save(OUTPUT / f'mount_{species}_sleep.png')
 
 
+def paintwork_row(y, landmarks):
+    for (start, top), (end, bottom) in zip(landmarks, landmarks[1:]):
+        if y <= end:
+            progress = max(0, (y - start) / (end - start))
+            return round(top + (bottom - top) * progress)
+    return landmarks[-1][1]
+
+
+def paint_pose(source, crop, size, art, landmarks, mirror_tail=False, folded_wings=False,
+               sleeping=False):
+    frame = source.crop(crop).resize(size, Image.Resampling.BOX)
+    source_rows = frame.load()
+    paint_rows = art.load()
+    for y in range(frame.height):
+        visible = [x for x in range(frame.width) if source_rows[x, y][3] >= 128]
+        source_y = crop[1] + (y + .5) * (crop[3] - crop[1]) / frame.height
+        ref_y = paintwork_row(source_y, landmarks)
+        painted = [x for x in range(art.width) if paint_rows[x, ref_y][3] >= 128]
+        if folded_wings and 370 <= ref_y <= 650:
+            # Only the body and inner membranes are visible in the walking pose.
+            painted = [x for x in painted if abs(x - art.width / 2) < 120]
+        for x in range(frame.width):
+            r, g, b, a = source_rows[x, y]
+            if a < 128:
+                source_rows[x, y] = (0, 0, 0, 0)
+            elif painted and max(r, g, b) > 40:
+                progress = (x - visible[0]) / max(1, visible[-1] - visible[0])
+                if mirror_tail and source_y > 1350:
+                    progress = 1 - progress
+                sample = round(painted[0] + progress * (painted[-1] - painted[0]))
+                pr, pg, pb, pa = paint_rows[sample, ref_y]
+                weight = .76 if pa >= 128 else 0
+                if sleeping and source_y < 1000 and (min(r, g, b) > 215 or
+                                                     (pr - pb > 50 and pg > 100)):
+                    r, g, b = (62, 70, 83) if source_y < 955 else (99, 78, 51)
+                    weight = 0
+                source_rows[x, y] = (*map(round, (r + (pr - r) * weight,
+                                                  g + (pg - g) * weight,
+                                                  b + (pb - b) * weight)), 255)
+            else:
+                source_rows[x, y] = (r, g, b, 255)
+    return frame
+
+
+def export_dein_and_pter():
+    with Image.open(SOURCES / 'dein-pter-paintover.png') as sheet:
+        dein = sheet.crop((265, 0, 632, sheet.height)).convert('RGBA')
+        pter = sheet.crop((762, 0, 1457, sheet.height)).convert('RGBA')
+    dein_crop, dein_size = (490, 784, 1110, 2434), (73, 194)
+    dein_rows = ((794, 31), (908, 107), (1080, 217), (1180, 270), (1275, 319),
+                 (1460, 396), (1600, 480), (1760, 560), (1880, 630), (2421, 930))
+    for index in range(2):
+        name = f'run{index}'
+        with Image.open(SOURCES / f'chilong{index + 1}.png') as original:
+            source = original.convert('RGBA')
+            frame = paint_pose(source, dein_crop, dein_size, dein, dein_rows, index % 2 == 1)
+            frame.save(OUTPUT / f'mount_dein_{name}.png')
+            if index == 0:
+                frame = paint_pose(source, dein_crop, dein_size, dein, dein_rows, sleeping=True)
+                frame.save(OUTPUT / 'mount_dein_sleep.png')
+
+    # Register both overhead bodies to the running pose. The release tip is
+    # 116 px right and 16 px above the Unity pivot, pointing along local +X.
+    with Image.open(SOURCES / 'dein-tail-whip.png') as sheet:
+        for index, (left, right, spine) in enumerate(((0, 887, 437), (887, 1774, 1151))):
+            cell = sheet.convert('RGBA').crop((left, 0, right, sheet.height))
+            center = spine - left
+            frame = cell.crop((center - 610, 23, center + 610, 993)).resize(
+                (244, 194), Image.Resampling.BOX)
+            frame.putalpha(frame.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
+            frame.save(OUTPUT / f'mount_dein_fire{index}.png')
+
+    flight = (72, 780, 1528, 1580), (248, 136)
+    ground = (550, 845, 1050, 1645), (85, 136)
+    flight_rows = (
+        ((792, 192), (945, 320), (1050, 378), (1230, 541), (1322, 646), (1557, 710)),
+        ((792, 192), (945, 326), (991, 378), (1085, 480), (1190, 640), (1577, 710)),
+    )
+    ground_rows = ((858, 192), (995, 325), (1110, 380), (1280, 501), (1410, 625), (1535, 710))
+    for index in range(4):
+        flying = index < 2
+        name = f'fly{index}' if flying else f'run{index - 2}'
+        crop, size = flight if flying else ground
+        rows = flight_rows[index] if flying else ground_rows
+        with Image.open(SOURCES / f'yilong{index + 1}.png') as original:
+            source = original.convert('RGBA')
+            frame = paint_pose(source, crop, size, pter, rows, folded_wings=not flying)
+            frame.save(OUTPUT / f'mount_pter_{name}.png')
+            if index == 2:
+                frame = paint_pose(source, crop, size, pter, rows, folded_wings=True, sleeping=True)
+                frame.save(OUTPUT / 'mount_pter_sleep.png')
+
+
 if __name__ == '__main__':
     with Image.open(SOURCES / 'ornithomimus-plumage.png') as art:
         pose = art.crop((307, 110, 685, 1469))
@@ -107,3 +200,4 @@ if __name__ == '__main__':
         with Image.open(SOURCES / f'jialong{index}.png') as art:
             ankylo.append(art.convert('RGBA').crop((510, 730, 1090, 2228)))
     export('ankylo', ankylo, (65, 162))
+    export_dein_and_pter()

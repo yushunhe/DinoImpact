@@ -31,7 +31,8 @@ namespace DinoImpact
             // The artist's overhead poses pivot under the body, ahead of the tail.
             if (name == "rider" || name.StartsWith("rider_") ||
                 name.StartsWith("mount_comps_") || name.StartsWith("mount_trike_") ||
-                name.StartsWith("mount_ankylo_")) return raw;
+                name.StartsWith("mount_ankylo_") || name.StartsWith("mount_dein_") ||
+                name.StartsWith("mount_pter_")) return raw;
             Vector2 pivot = new Vector2(.5f, .5f);
             if (name.StartsWith("dino_") || name.StartsWith("mount_") ||
                 name.StartsWith("enemy_"))
@@ -108,7 +109,8 @@ namespace DinoImpact
                 case "rider": return Rider();
                 case "zzz": return Zzz();
                 case "arrow": return ArrowArt();
-                case "feather": return Feather();
+                case "feather": return Feather(name, false);
+                case "feather_hostile": return Feather(name, true);
                 case "poop": return Poop();
                 case "grass_tuft": return GrassTuft();
                 case "footprint": return Footprint();
@@ -712,14 +714,23 @@ namespace DinoImpact
             return c.ToSprite("arrow", 26f, new Vector2(.5f, .5f));
         }
 
-        static Sprite Feather()
+        static Sprite Feather(string name, bool hostile)
         {
-            var c = new Canvas(10, 14);
-            Color32 quill = Hex("#EFE0A2"), vane = Hex("#63B78C"), edge = Hex("#14281F");
-            c.Ellipse(5f, 7f, 3.6f, 6.4f, edge);
-            c.Ellipse(5f, 7f, 2.8f, 5.6f, vane);
-            c.Rect(4, 1, 2, 10, quill);
-            return c.ToSprite("feather", 22f, new Vector2(.5f, .5f));
+            var c = new Canvas(15, 27);
+            Color32 edge = Hex(hostile ? "#50242B" : "#182F41");
+            Color32 vane = Hex(hostile ? "#EC795F" : "#71C6D8");
+            Color32 shade = Hex(hostile ? "#AE443F" : "#387EAA");
+            Color32 quill = Hex(hostile ? "#FFE1AD" : "#E9FBF4");
+            c.Triangle(8, 26, 1, 15, 4, 5, edge);
+            c.Triangle(8, 26, 13, 19, 11, 8, edge);
+            c.Triangle(4, 5, 8, 26, 11, 8, edge);
+            c.Triangle(8, 24, 3, 15, 5, 8, vane);
+            c.Triangle(8, 24, 11, 18, 7, 8, shade);
+            c.Triangle(4, 14, 1, 10, 5, 7, edge);
+            c.Line(6, 2, 8, 22, 1, quill);
+            c.Line(6, 12, 4, 16, 1, quill);
+            c.Line(7, 17, 10, 20, 1, vane);
+            return c.ToSprite(name, 24f, new Vector2(.5f, .5f));
         }
 
         static Sprite Poop()

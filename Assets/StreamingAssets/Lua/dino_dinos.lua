@@ -13,7 +13,7 @@ local E = Config.effects
 
 local Dino = {
     enemies = {},     -- nuisance dinos
-    shots = {},       -- player arrows
+    shots = {},       -- arrows and mounted feather shots
     their = {},       -- enemy projectiles (feathers, poop, stomps)
     kills = 0,
 }
@@ -32,8 +32,8 @@ local function add(list, kind, x, y, radius, data)
         local scale = Config.dinoScale * (d.run and Config.mount.groundScale or 1)
         Host.entity.setScale(d.id, scale, scale, 1)
         if d.run then
-            d.rotZ = -math.deg(U.atan2(d.vx or 0, d.vy or 0))
-            d.frame = 1
+            d.rotZ = d.rotZ or -math.deg(U.atan2(d.vx or 0, d.vy or 0))
+            d.pose = d.run[1]
         end
     end
     if d.rotZ then Host.entity.setRot(d.id, 0, 0, d.rotZ) end
@@ -262,7 +262,7 @@ function Dino.spawnEvent(kind, P, y)
         end
         add(Dino.enemies, kind, P.x - 20, P.y + 9, def.radius, {
             sprite = def.sprite, ptero = true, bombs = bombs, dropClock = 0,
-            finishedAt = lastAt + 1.5, speed = c.speed,
+            finishedAt = lastAt + 1.5, speed = c.speed, rotZ = -90,
         })
         fx.shake(.25, .6)
     end
@@ -279,8 +279,73 @@ function Dino.spawnArrow(x, y, sx, sy)
     })
 end
 
+local function spawnFeatherFan(x, y, heading, hostile, actorX, actorY)
+    local f = Config.feather
+    local shots = hostile and Dino.their or Dino.shots
+    local spread = (hostile and f.enemySpreadDeg or f.spreadDeg) * U.rad
+    local speed = hostile and f.enemySpeed or Config.arrow.speed
+    local radius = hostile and f.enemyRadius or Config.arrow.radius
+    for i = -1, 1 do
+        local angle = heading + i * spread
+        add(shots, "feather", x, y, radius, {
+            sprite = hostile and "feather_hostile" or "feather",
+            vx = math.sin(angle) * speed, vy = math.cos(angle) * speed,
+            rotZ = -angle * U.deg, life = f.enemyLife,
+            -- The centre feather can hit a nearby enemy crossed by the tail.
+            fromX = i == 0 and actorX or nil, fromY = i == 0 and actorY or nil,
+        })
+    end
+end
+
+function Dino.findFeatherTarget(x, y, range)
+    local target, nearest = nil, range * range
+    for _, enemy in ipairs(Dino.enemies) do
+        if not enemy.sleepMount and (enemy.hp or 0) > 0 then
+            local distance = U.dist2(x, y, enemy.x, enemy.y)
+            if distance <= nearest then target, nearest = enemy, distance end
+        end
+    end
+    return target
+end
+
+function Dino.startTailWhip(actor, heading, restRot, target)
+    actor.tailWhip = { time = 0, heading = heading, restRot = restRot, target = target }
+end
+
+local function turnTowards(from, to, t)
+    return from + ((to - from + 180) % 360 - 180) * t * t * (3 - 2 * t)
+end
+
+function Dino.stepTailWhip(actor, dt, x, y, scale, restRot, hostile)
+    local whip = actor.tailWhip
+    if not whip then return restRot end
+    local f = Config.feather
+    whip.time = whip.time + dt
+    local target = whip.target
+    if not whip.released and target and target.hp > 0 then
+        whip.heading = U.atan2(target.x - x, target.y - y)
+    end
+    local releaseRot = 90 - whip.heading * U.deg
+    if whip.time < f.windup then
+        return turnTowards(whip.restRot, releaseRot, whip.time / f.windup), 1
+    end
+    if not whip.released then
+        local angle = releaseRot * U.rad
+        local dx = f.tailRight * math.cos(angle) - f.tailUp * math.sin(angle)
+        local dy = f.tailRight * math.sin(angle) + f.tailUp * math.cos(angle)
+        spawnFeatherFan(x + dx * scale, y + dy * scale, whip.heading, hostile,
+            not hostile and x or nil, not hostile and y or nil)
+        whip.released = true
+    end
+    local recovery = (whip.time - f.windup - f.hold) / f.recovery
+    if recovery <= 0 then return releaseRot, 2 end
+    if recovery < 1 then return turnTowards(releaseRot, restRot, recovery), 1 end
+    actor.tailWhip = nil
+    return restRot
+end
+
 -- Kill every shootable nuisance within r; returns how many died.
--- Used by mount passives (T-Rex devour / Deinonychus feather fan).
+-- Used by the T-Rex devour passive.
 function Dino.killNear(x, y, r, countAsKill)
     local n = 0
     local i = 1
@@ -299,6 +364,19 @@ function Dino.killNear(x, y, r, countAsKill)
     return n
 end
 
+local function playerShotHits(shot, enemy, fromX, fromY)
+    if (enemy.def or 0) <= 0 then return false end
+    if shot.kind ~= "feather" then return overlaps(shot, enemy) end
+    if enemy.sleepMount then return false end
+
+    local dx, dy = shot.x - fromX, shot.y - fromY
+    local length2 = dx * dx + dy * dy
+    local along = length2 > 0 and U.clamp(
+        ((enemy.x - fromX) * dx + (enemy.y - fromY) * dy) / length2, 0, 1) or 0
+    local radius = shot.radius + enemy.radius
+    return U.dist2(fromX + along * dx, fromY + along * dy, enemy.x, enemy.y) < radius * radius
+end
+
 local function hurtEnemy(e)
     e.hp = e.hp - 1
     fx.event("impact", e.x, e.y, .6)
@@ -315,10 +393,12 @@ function Dino.update(dt, P, T)
     local cull = P.y - Config.world.cullBack
     local speed = P.speed()
 
-    -- player arrows ---------------------------------------------------
+    -- player projectiles ----------------------------------------------
     local i = 1
     while i <= #Dino.shots do
         local s = Dino.shots[i]
+        local fromX, fromY = s.fromX or s.x, s.fromY or s.y
+        s.fromX, s.fromY = nil, nil
         s.t = s.t + dt
         s.x = s.x + s.vx * dt
         s.y = s.y + s.vy * dt
@@ -329,7 +409,7 @@ function Dino.update(dt, P, T)
         if not dead then
             for j = #Dino.enemies, 1, -1 do
                 local e = Dino.enemies[j]
-                if (e.def or 0) > 0 and overlaps(s, e) then
+                if playerShotHits(s, e, fromX, fromY) then
                     if hurtEnemy(e) then removeAt(Dino.enemies, j) end
                     dead = true
                     break
@@ -344,13 +424,6 @@ function Dino.update(dt, P, T)
     while i <= #Dino.enemies do
         local e = Dino.enemies[i]
         e.t = e.t + dt
-        if e.run then
-            local frame = 1 + math.floor(e.t / Config.player.animRate) % #e.run
-            if frame ~= e.frame then
-                Host.entity.setSprite(e.id, e.run[frame])
-                e.frame = frame
-            end
-        end
         local gone = e.y < cull or e.y > P.y + Config.spawn.ahead + 16
             or math.abs(e.x - P.x) > Config.world.cullX
 
@@ -506,17 +579,15 @@ function Dino.update(dt, P, T)
             e.shootT = e.shootT - dt
             if e.shootT <= 0 then
                 e.shootT = e.blocker and 1.6 or 2.4
-                -- 扇形三枚羽毛子弹
-                for f = -1, 1 do
-                    local ang = U.atan2(P.y - e.y, P.x - e.x) + f * .22
-                    add(Dino.their, "feather", e.x, e.y, .4, {
-                        sprite = "feather", vx = math.cos(ang) * 6.5,
-                        vy = math.sin(ang) * 6.5, life = 1.6,
-                    })
-                end
+                local heading = U.atan2(P.x - e.x, P.y - e.y)
+                Dino.startTailWhip(e, heading, e.rotZ)
                 fx.sound("tick", .35)
             end
             if e.shooter and not e.blocker then e.y = e.y - 1 * dt end
+            local rot, frame = Dino.stepTailWhip(e, dt, e.x, e.y,
+                Config.dinoScale * Config.mount.groundScale, e.rotZ, true)
+            e.fireFrame = frame
+            Host.entity.setRot(e.id, 0, 0, rot)
 
         elseif e.baby then
             -- 幼体：玩家进窝才整窝同时炸开，沿"离窝心"方向猛冲（1113 加强）
@@ -543,6 +614,14 @@ function Dino.update(dt, P, T)
             if e.vy then e.y = e.y + e.vy * dt end
         end
 
+        if e.run then
+            local poses = e.fireFrame and Data.enemies[e.kind].fire or e.run
+            local frame = e.fireFrame or (1 + math.floor(e.t / Config.player.animRate) % #poses)
+            if poses[frame] ~= e.pose then
+                e.pose = poses[frame]
+                Host.entity.setSprite(e.id, e.pose)
+            end
+        end
         if e.walk or e.ptero then
             moveEnt(e)
         elseif not gone then

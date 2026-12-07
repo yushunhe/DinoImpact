@@ -404,7 +404,6 @@ namespace DinoImpact
                 _camBase = new Vector3(FArg(a, 0), FArg(a, 1), -10f);
                 _camera.orthographic = true;
                 _camera.orthographicSize = FArg(a, 2, 6.5f);
-                SyncVisuals();
                 return DynValue.Nil;
             }));
             camera.Set("shake", Fn((s, a) =>
@@ -482,6 +481,16 @@ namespace DinoImpact
                 _ui.SetScale(StrArg(a, 0, ""), sx, FArg(a, 2, sx));
                 return DynValue.Nil;
             }));
+            if (Application.platform == RuntimePlatform.WindowsPlayer)
+            {
+                ui.Set("windowSize", Fn((s, a) => DynValue.NewString(
+                    Screen.fullScreen ? "FULL SCREEN" : $"{Screen.width} x {Screen.height}")));
+                ui.Set("cycleWindowSize", Fn((s, a) =>
+                {
+                    CycleWindowSize();
+                    return DynValue.Nil;
+                }));
+            }
 
             // -------------------------------------------------------------- audio
             audio.Set("play", Fn((s, a) =>
@@ -754,6 +763,32 @@ namespace DinoImpact
             if (v.Type == DataType.String) return SurfMaterials.Parse(v.String, fallback);
             if (v.Type == DataType.Number) return new Color(1f, 1f, 1f, (float)v.Number);
             return fallback;
+        }
+
+        static readonly Vector2Int[] WindowSizes =
+        {
+            new Vector2Int(800, 450), new Vector2Int(960, 540), new Vector2Int(1280, 720),
+            new Vector2Int(1600, 900), new Vector2Int(1920, 1080),
+        };
+
+        static void CycleWindowSize()
+        {
+            RectInt area = Screen.mainWindowDisplayInfo.workArea;
+            int maxWidth = area.width - 24;
+            int maxHeight = area.height - 48;
+            var first = Vector2Int.zero;
+            foreach (var size in WindowSizes)
+            {
+                if (size.x > maxWidth || size.y > maxHeight) break;
+                if (first == Vector2Int.zero) first = size;
+                if (Screen.fullScreen || size.x > Screen.width)
+                {
+                    Screen.SetResolution(size.x, size.y, FullScreenMode.Windowed);
+                    return;
+                }
+            }
+            if (first != Vector2Int.zero)
+                Screen.SetResolution(first.x, first.y, FullScreenMode.Windowed);
         }
 
         // ------------------------------------------------------------- lifecycle

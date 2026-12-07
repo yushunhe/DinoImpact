@@ -51,8 +51,18 @@ C.arrow = {
     regen = 2.0,        -- 2 秒补一根（原 1.15 太慷慨）
     speed = 17,
     radius = .35,
-    spreadDeg = 16,     -- 驰龙骑乘：一箭变三箭扇形的半角
     -- 射程无限（暂定）：不再有 life 时限，飞出世界存在范围的箭才消失
+}
+
+C.feather = {
+    cooldown = 3, targetRange = 7,
+    windup = .16, hold = .10, recovery = .14,
+    tailRight = 116 / 64, tailUp = 16 / 64, -- release tip relative to the sprite pivot
+    spreadDeg = 16,
+    enemySpreadDeg = 12.6,
+    enemySpeed = 6.5,
+    enemyRadius = .4,
+    enemyLife = 1.6,
 }
 
 -- 1.2.5 obstacle effect durations / multipliers (all "你来定" values).

@@ -44,6 +44,9 @@ D.items = {
 local compsRun = { "mount_comps_run0", "mount_comps_run1" }
 local trikeRun = { "mount_trike_run0", "mount_trike_run1" }
 local ankyloRun = { "mount_ankylo_run0", "mount_ankylo_run1" }
+local deinRun = { "mount_dein_run0", "mount_dein_run1" }
+local deinFire = { "mount_dein_fire0", "mount_dein_fire1" }
+local pterFlight = { "mount_pter_fly0", "mount_pter_fly1" }
 D.enemies = {
     comps = {
         label = "ORNITHOMIMUS", sprite = compsRun[1], run = compsRun, radius = .55, def = 1,
@@ -74,9 +77,9 @@ D.enemies = {
         lead = { 6, 9 },   -- 1113 反馈：超车后保持更远距离，别贴脸
     },
     dein = {
-        label = "DEINONYCHUS", sprite = "enemy_dein", radius = .65, def = 1,
+        label = "DEINONYCHUS", sprite = deinRun[1], run = deinRun, fire = deinFire,
+        radius = .65, def = 1,
         contact = "hit",
-        featherDmg = "hit",
     },
     sauropod = {
         label = "SAUROPOD", sprite = "enemy_sauropod", radius = 1.2, def = 0,
@@ -84,7 +87,7 @@ D.enemies = {
         crosses = true,
     },
     ptero = {
-        label = "PTERANODON", sprite = "enemy_ptero", radius = .5, def = 0,
+        label = "PTERANODON", sprite = pterFlight[1], run = pterFlight, radius = .5, def = 0,
         contact = "hit",   -- the poop hurts, the bird itself flies overhead
         crosses = true,
     },
@@ -132,9 +135,10 @@ D.mounts = {
         jumpDur = .7, devourR = 1.7,
     },
     dein = {
-        label = "DEINONYCHUS", speedMul = 1.08, uses = 5, def = 1, riderSeat = .55,
-        active = "jump", passive = "spread",   -- 1113：被动改为一箭变三箭（耗 1 支）
-        run = { "mount_dein_run0", "mount_dein_run1" },
+        label = "DEINONYCHUS", speedMul = 1.08, uses = 5, def = 1,
+        riderSeat = .70, artistPose = true,
+        active = "jump", passive = "feather",
+        run = deinRun, fire = deinFire,
         idle = "mount_dein_run0", sleep = "mount_dein_sleep",
         jumpDur = .7,
     },
@@ -145,9 +149,10 @@ D.mounts = {
         idle = "mount_para_run0", sleep = "mount_para_sleep",
     },
     pter = {
-        label = "PTERANODON", speedMul = 1.05, uses = 1, def = 1, riderSeat = .72,
+        label = "PTERANODON", speedMul = 1.05, uses = 1, def = 1,
+        riderSeat = .32, artistPose = true,
         active = "fly", passive = nil,
-        run = { "mount_pter_run0", "mount_pter_run1" },
+        run = { "mount_pter_run0", "mount_pter_run1" }, fly = pterFlight,
         idle = "mount_pter_run0", sleep = "mount_pter_sleep",
         flyDur = 4.5,                         -- 1113：滞空加长
     },

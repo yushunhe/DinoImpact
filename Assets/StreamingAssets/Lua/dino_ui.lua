@@ -26,6 +26,7 @@ local UI = {
     lastArrows = A.max,
     lastHp = R.hpMax,
     titleT = 0,
+    displayT = 0,
     fade = { a = 0, color = C.ink },
     toast = { y = .30, a = 1, s = 1 },
 }
@@ -46,11 +47,18 @@ local SCREENS = {
     },
 }
 
-local function action(name)
-    return function()
-        fx.sound("click", .7)
-        if UI.onAction then UI.onAction(name) end
+local function performAction(name)
+    fx.sound("click", .7)
+    if name == "window_size" then
+        Host.ui.cycleWindowSize()
+        UI.displayT = 0
+    elseif UI.onAction then
+        UI.onAction(name)
     end
+end
+
+local function action(name)
+    return function() performAction(name) end
 end
 
 local function setText(name, text)
@@ -175,6 +183,21 @@ function UI.init()
     styleButton("pause_resume"); styleButton("pause_restart"); styleButton("pause_menu")
     UI.pauseNames = { "pause_bg", "pause_title", "pause_resume", "pause_restart", "pause_menu" }
 
+    if Host.ui.windowSize then
+        for _, choice in ipairs({
+            { screen = "menu", names = UI.menuNames, y = .79 },
+            { screen = "pause", names = UI.pauseNames, y = .81 },
+        }) do
+            local name = choice.screen .. "_window"
+            Host.ui.button(name, "WINDOW SIZE   " .. Host.ui.windowSize(), .5, choice.y, 440, 64,
+                action("window_size"))
+            styleButton(name)
+            table.insert(choice.names, name)
+            table.insert(SCREENS[choice.screen], { name = name, action = "window_size" })
+        end
+        Host.ui.setText("menu_footer", "ARROWS / WASD TO SELECT      ENTER TO CONFIRM")
+    end
+
     -- Results ---------------------------------------------------------------
     Host.ui.panel("results_bg", .5, .5, 1920, 1080, C.ink)
     Host.ui.label("results_title", "GAME OVER", .5, .18, 76, C.red, "center")
@@ -226,6 +249,7 @@ end
 
 local function setActive(screen)
     UI.screen = screen
+    UI.displayT = 0
     if screen and SCREENS[screen] then
         if UI.index > #SCREENS[screen] then UI.index = 1 end
         if UI.index < 1 then UI.index = 1 end
@@ -277,8 +301,7 @@ function UI.activateSelected()
     if not list then return false end
     local b = list[UI.index]
     if not b or not UI.onAction then return false end
-    fx.sound("click", .7)
-    UI.onAction(b.action)
+    performAction(b.action)
     return true
 end
 
@@ -394,7 +417,11 @@ function UI.updateMenu(dt)
 end
 
 function UI.update(dt)
-    applyFade()
+    if not Host.ui.windowSize or (UI.screen ~= "menu" and UI.screen ~= "pause") then return end
+    UI.displayT = UI.displayT - dt
+    if UI.displayT > 0 then return end
+    UI.displayT = .25
+    setText(UI.screen .. "_window", "WINDOW SIZE   " .. Host.ui.windowSize())
 end
 
 -- ------------------------------------------------------------------ overlays

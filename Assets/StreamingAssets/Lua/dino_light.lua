@@ -91,9 +91,8 @@ function L.update(dt)
     L.time = L.time + dt
     if elapsed < duration then
         elapsed = math.min(duration, elapsed + dt)
+        shown = elapsed < duration and L.blend(fromState, toState, elapsed / duration) or toState
     end
-    local k = duration > 0 and elapsed / duration or 1
-    shown = L.blend(fromState, toState, k)
     return shown
 end
 

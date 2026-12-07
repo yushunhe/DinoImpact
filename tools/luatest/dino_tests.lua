@@ -455,6 +455,10 @@ local hpF = P.hp
 Game.debugSpawnObstacle("rock", P.x, P.y + .2)
 steps(4, .05)
 check(P.hp == hpF, "flying ignores everything (全程无敌)")
+check(P.spriteName:match("^mount_pter_fly"), "flying pteranodon opens its wings")
+P.flyT = .01
+step(.05)
+check(P.spriteName:match("^mount_pter_run"), "landing restores the folded-wing stride")
 
 io.write("flying pteranodon crosses the grove field\n")
 startFresh()
@@ -610,17 +614,72 @@ local mountsS = M.mountCount
 step(.05, { mount = true })
 check(M.current.key == "pter" and M.mountCount == mountsS + 1, "进圈按 K 即换乘")
 
-io.write("deinonychus passive: one arrow becomes a three-arrow fan (1113)\n")
+io.write("deinonychus: mounted feather fan and hostile volley\n")
 startFresh()
 local dd = Game.debugGetDinos()
 Game.debugSpawnMount("dein", P.x, P.y + 2.2)
 steps(1, .05)
 step(.05, { mount = true })
-check(P.shotSpread == true, "骑上驰龙切换三箭扇形")
+check(M.current.key == "dein", "mounting Deinonychus enables the feather passive")
+local sleeping = Game.debugSpawnMount("trike", P.x, P.y + 4.5)
+local function stationaryTarget(y)
+    local enemy = Game.debugSpawnEnemy("dein", P.x, y)
+    enemy.y, enemy.still = y, true
+    enemy.vx, enemy.shooter, enemy.blocker = nil, false, false
+    return enemy
+end
+local target = stationaryTarget(P.y + Config.feather.targetRange + 1)
 local arrows0 = P.arrows
-step(.05, { shoot = true })
-check(#dd.shots == 3, "一次射击放出三箭")
-check(P.arrows == arrows0 - 1, "仍然只消耗一支箭")
+local uses0 = M.current.uses
+step(.05, { stop = true })
+check(not P.tailWhip and #dd.shots == 0, "the passive waits for a nearby awake enemy")
+target.y = P.y + 6
+steps(2, .05, { stop = true })
+check(#dd.shots == 0 and P.spriteName == "mount_dein_fire0", "the tail coils before release")
+steps(3, .05, { stop = true })
+check(#dd.shots == 3 and dd.shots[1].sprite == "feather" and dd.shots[3].sprite == "feather",
+    "a nearby enemy triggers three feather sprites without a shot input")
+check(dd.shots[1].vx < 0 and dd.shots[2].vx == 0 and dd.shots[3].vx > 0,
+    "the fan spreads around the heading")
+check(P.arrows == arrows0 and M.current.uses == uses0, "the fan spends neither arrows nor jump charges")
+check(P.spriteName == "mount_dein_fire1" and P.riderSprite == Config.sprites.riderIdle[arrows0],
+    "the tail extends on release while the rider stays seated")
+local feather = dd.shots[2]
+local body = host._debug.entities()[P.id]
+local bodyScale = Config.mount.groundScale * Config.dinoScale
+check(math.abs(body.rot[3] - 90) < .001 and
+    math.abs(feather.x - P.x + Config.feather.tailUp * bodyScale) < .001 and
+    math.abs(feather.y - feather.vy * .05 - P.y - Config.feather.tailRight * bodyScale) < .001,
+    "the centre feather starts at the painted tail tip and flies along its axis")
+steps(6, .05, { stop = true })
+check(target.hp == 0 and sleeping.target.hp == 2, "auto feathers hit enemies and spare sleeping mounts")
+check(P.spriteName:match("^mount_dein_run"), "the dinosaur resumes its stride after the tail whip")
+local near = stationaryTarget(P.y + 2)
+local remaining = M.current.featherCooldown
+steps(math.floor(remaining / .05) - 1, .05, { stop = true })
+check(not P.tailWhip and near.hp == 1, "the passive cannot start another volley during its cooldown")
+steps(3, .05, { stop = true })
+check(P.tailWhip and M.current.featherCooldown > 2.9, "the passive rearms at about three seconds")
+steps(5, .05, { stop = true })
+check(near.hp == 0, "the centre feather can hit enemies inside the tail's reach")
+step(.05, { shoot = true, stop = true })
+check(dd.shots[#dd.shots].sprite == Config.sprites.arrow and P.arrows == arrows0 - 1,
+    "the shoot button still uses one ordinary arrow on Deinonychus")
+
+startFresh()
+dd = Game.debugGetDinos()
+local wildDein = Game.debugSpawnEnemy("dein", P.x, P.y + 7)
+wildDein.shootT = 0
+step(.05)
+check(#dd.their == 0 and wildDein.pose == "mount_dein_fire0", "the wild dinosaur winds up")
+steps(3, .05)
+check(#dd.their == 3 and dd.their[2].sprite == "feather_hostile" and dd.their[2].vy < 0,
+    "the wild dinosaur aims three contrasting feathers at the player")
+local enemyRot = host._debug.entities()[wildDein.id].rot[3] * math.pi / 180
+check(wildDein.pose == "mount_dein_fire1" and
+    math.abs(dd.their[2].vx / Config.feather.enemySpeed - math.cos(enemyRot)) < .001 and
+    math.abs(dd.their[2].vy / Config.feather.enemySpeed - math.sin(enemyRot)) < .001,
+    "the hostile fan follows the extended tail towards the player")
 
 io.write("sleeping mounts are shootable targets (1113)\n")
 startFresh()

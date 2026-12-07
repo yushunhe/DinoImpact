@@ -93,6 +93,7 @@ namespace DinoImpact
             _host.AttachScript(_script);
             _script.DoFile(packed ? "main.lua" : main);
             CallLua("Game", "init");
+            _host.SyncVisuals();
             Ready = true;
             Debug.Log("[Dino] Lua game loaded from " + (packed ? "Resources/DinoLua" : dir));
         }
