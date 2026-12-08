@@ -137,7 +137,7 @@ function M.syncChicks(P, force)
 end
 
 -- ------------------------------------------------------------------ update
-function M.update(dt, P, T)
+function M.update(dt, P, T, skill)
     -- rope prompt: pure proximity (设计调整) - within C.mount.range the
     -- nearest sleeping dinosaur is mountable, from any heading, even behind.
     M.prompt = nil
@@ -193,7 +193,7 @@ function M.update(dt, P, T)
     end
 
     -- Space: skill
-    if I.skill() then M.useSkill(P) end
+    if skill then M.useSkill(P) end
 
     passives(dt, P)
     M.syncChicks(P, false)

@@ -16,6 +16,7 @@ local H = Config.heading
 local R = Config.run
 local E = Config.effects
 local A = Config.arrow
+local FLIGHT_ORDER = 32766 -- Leave one order above the mount for its rider.
 
 
 local function fxSound(name, vol)
@@ -134,6 +135,10 @@ local function setRiderSprite()
     end
 end
 
+local function mountOrder(mountY)
+    return P.flyT > 0 and FLIGHT_ORDER or math.floor(-mountY * 8 + .5)
+end
+
 local function syncRider(mountY, tilt, airScale, visible)
     if not P.riderId then return end
     local bodyScale = Config.dinoScale * airScale
@@ -144,13 +149,15 @@ local function syncRider(mountY, tilt, airScale, visible)
     Host.entity.setPos(P.riderId, P.x + math.sin(angle) * seat, mountY + math.cos(angle) * seat, -.3)
     Host.entity.setRot(P.riderId, 0, 0, tilt)
     Host.entity.setScale(P.riderId, scale, scale, 1)
-    -- Sort by the mount's ground position so the rider stays above its back.
-    Host.entity.setOrder(P.riderId, math.floor(-mountY * 8 + .5) + 1)
+    Host.entity.setOrder(P.riderId, mountOrder(mountY) + 1)
     Host.entity.setVisible(P.riderId, visible)
 end
 
 function P.syncVisual()
-    if P.id then Host.entity.setPos(P.id, P.x, P.y, 0) end
+    if P.id then
+        Host.entity.setPos(P.id, P.x, P.y, 0)
+        Host.entity.setOrder(P.id, mountOrder(P.y))
+    end
     if P.shadowId then Host.entity.setPos(P.shadowId, shadowX(), shadowY(), .2) end
     syncRider(P.y, -headingAngle(), 1, true)
     cameraSnap()
@@ -449,6 +456,7 @@ function P.update(dt)
     local visible = not blink or math.floor(Host.time() / R.blinkRate) % 2 == 0
     if P.id then
         Host.entity.setPos(P.id, P.x, mountY, -0.2)
+        Host.entity.setOrder(P.id, mountOrder(mountY))
         Host.entity.setRot(P.id, 0, 0, tilt)
         local scale = Config.mount.groundScale * Config.dinoScale * airScale
         Host.entity.setScale(P.id, scale, scale, 1)

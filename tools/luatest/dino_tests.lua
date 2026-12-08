@@ -471,20 +471,40 @@ check(P.hp == flyHp, "flying over the grove field costs nothing")
 check(P.y > flyY0 + 4,
     "flying crosses the grove field instead of being pushed back")
 
-io.write("flight still allows egg pickup and mount swaps\n")
+io.write("pteranodon flight draws above the world and skips ground pickups\n")
 startFresh()
 Game.debugSpawnMount("pter", P.x, P.y + 2.2)
 steps(1, .05)
 step(.05, { mount = true })
-step(.05, { skill = true })
-check(P.flyT > 0, "test starts while airborne")
 local eggsFly = P.eggs
-T.addEgg(P.x, P.y + .2)
-step(.05)
-check(P.flyT > 0 and P.eggs == eggsFly + 1, "flying pterosaur can collect eggs")
+local eggFly = T.addEgg(P.x, P.y)
+local lifeFly = T.addFruit("fruit_life", P.x, P.y)
+local energyFly = T.addFruit("fruit_energy", P.x, P.y)
+P.hp = Config.run.hpMax - 1
+step(.05, { skill = true, stop = true })
+check(P.flyT > 0 and P.spriteName:match("^mount_pter_fly"), "takeoff renders in the activation frame")
+local flightEntities = host._debug.entities()
+local flightBody, flightRider = flightEntities[P.id], flightEntities[P.riderId]
+check(flightBody.order == 32766 and flightRider.order == 32767,
+    "the flying mount and rider use the top world draw orders")
+steps(4, .05, { stop = true })
+check(not eggFly.dead and not lifeFly.dead and not energyFly.dead and
+    P.eggs == eggsFly and P.hp == Config.run.hpMax - 1 and M.current.uses == 0,
+    "takeoff and flight skip eggs and both fruits")
+P.flyT = .01
+step(.05, { stop = true })
+check(P.flyT == 0 and eggFly.dead and lifeFly.dead and energyFly.dead and
+    P.eggs == eggsFly + 1 and P.hp == Config.run.hpMax and M.current.uses == 1,
+    "landing restores all pickups")
+check(flightBody.order < 32766 and flightRider.order == flightBody.order + 1,
+    "landing restores ground draw order and keeps the rider above the mount")
+
+step(.05, { skill = true })
 local flyMount = Game.debugSpawnMount("trike", P.x, P.y + 2.2)
 step(.05)
 check(M.prompt == flyMount, "flying pterosaur sees the mount prompt")
+check(host._debug.texts().hud_prompt == "[K] MOUNT THE " .. Data.mounts.trike.label,
+    "the mount prompt names the target dinosaur")
 local mountsFly = M.mountCount
 step(.05, { mount = true })
 check(M.current.key == "trike" and M.mountCount == mountsFly + 1,

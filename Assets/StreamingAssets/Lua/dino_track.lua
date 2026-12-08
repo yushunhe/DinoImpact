@@ -379,6 +379,7 @@ function T.update(dt, P)
     local i = 1
     local deepest, deepestOver = nil, 0
     local treeOverlap = false
+    local canCollect = P.alive and P.flyT <= 0
     while i <= #T.items do
         local it = T.items[i]
         local remove = it.dead or it.y < cull or it.y > P.y + S.ahead + 30
@@ -404,14 +405,14 @@ function T.update(dt, P)
                 Host.entity.setPos(it.id, it.x, dy, 0)
             end
             if overlap then
-                if it.type == "egg" then
+                if it.type == "egg" and canCollect then
                     it.dead = true
                     remove = true
                     P:collectEgg()
                     fx.sound(Config.juice.eggSound, .8)
                     fx.event("sparkle", it.x, it.baseY, .8)
                     fx.shake(Config.juice.eggShake, .15)
-                elseif it.type == "fruit" then
+                elseif it.type == "fruit" and canCollect then
                     it.dead = true
                     remove = true
                     if it.kind == "fruit_life" then

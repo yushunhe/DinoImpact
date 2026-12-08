@@ -4,6 +4,7 @@
 -- HUD follows the design doc's screen sketch (1.2.2 / 2): hearts + stats on
 -- the left, mount portrait (as text) and arrows on the right.
 local Config = require("dino_config")
+local Data = require("dino_data")
 local U = require("util")
 local I = require("input")
 local fx = require("fx")
@@ -392,7 +393,7 @@ function UI.updateHud(P, Mount)
         setText("hud_mounts", "MOUNTS " .. tostring(Mount.mountCount))
         -- mount prompt (1.2.7)
         if Mount.prompt then
-            setText("hud_prompt", "[K] MOUNT THE " .. info.label)
+            setText("hud_prompt", "[K] MOUNT THE " .. Data.mounts[Mount.prompt.kind].label)
             Host.ui.show("hud_prompt", true)
         else
             Host.ui.show("hud_prompt", false)

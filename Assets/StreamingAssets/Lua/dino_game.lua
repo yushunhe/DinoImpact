@@ -180,10 +180,15 @@ function Game.update(dt)
             return
         end
 
+        local skill = I.skill()
+        if skill and M.current.key == "pter" and not I.mount() then
+            -- Take off before evaluating ground interactions for this frame.
+            skill = not M.useSkill(P)
+        end
         P.update(dt)
         W.update(dt, P)
         T.update(dt, P)      -- obstacles, items, enemies, arrows
-        M.update(dt, P, T)   -- mount prompt, J swap, Space skill, passives
+        M.update(dt, P, T, skill)
         UI.updateHud(P, M)
 
         if not P.alive then
