@@ -254,11 +254,10 @@ end
 
 -- ------------------------------------------------------------------ damage
 -- Returns "died", "hurt" or "blocked". Lethal sources (T-Rex bite, sauropod
--- stomp) always end the run. Airborne/flying ignores non-lethal hits
--- (1.2.5 (6): 滞空期间无视一切障碍).
+-- stomp) can bypass the protection from jumping, flying and charging.
 function P:hurt(lethal, reason)
     if not P.alive then return "blocked" end
-    if not lethal and (P.invulnT > 0 or P.airborneT > 0 or P.flyT > 0) then
+    if not lethal and (P.invulnT > 0 or P.airborneT > 0 or P.flyT > 0 or P.chargeT > 0) then
         return "blocked"
     end
     -- 鸭嘴龙的崽挡刀（hook installed by dino_mount）：

@@ -481,8 +481,9 @@ local eggFly = T.addEgg(P.x, P.y)
 local lifeFly = T.addFruit("fruit_life", P.x, P.y)
 local energyFly = T.addFruit("fruit_energy", P.x, P.y)
 P.hp = Config.run.hpMax - 1
-step(.05, { skill = true, stop = true })
-check(P.flyT > 0 and P.spriteName:match("^mount_pter_fly"), "takeoff renders in the activation frame")
+step(.05, { mount = true, skill = true, stop = true })
+check(P.flyT > 0 and P.spriteName:match("^mount_pter_fly"),
+    "pressing K without a target does not delay takeoff")
 local flightEntities = host._debug.entities()
 local flightBody, flightRider = flightEntities[P.id], flightEntities[P.riderId]
 check(flightBody.order == 32766 and flightRider.order == 32767,
@@ -499,8 +500,10 @@ check(P.flyT == 0 and eggFly.dead and lifeFly.dead and energyFly.dead and
 check(flightBody.order < 32766 and flightRider.order == flightBody.order + 1,
     "landing restores ground draw order and keeps the rider above the mount")
 
-step(.05, { skill = true })
 local flyMount = Game.debugSpawnMount("trike", P.x, P.y + 2.2)
+step(.05, { mount = true, skill = true, stop = true })
+check(M.current.key == "pter" and P.flyT > 0 and not flyMount.dead,
+    "takeoff takes priority when a swap and takeoff are requested together")
 step(.05)
 check(M.prompt == flyMount, "flying pterosaur sees the mount prompt")
 check(host._debug.texts().hud_prompt == "[K] MOUNT THE " .. Data.mounts.trike.label,
@@ -510,6 +513,14 @@ step(.05, { mount = true })
 check(M.current.key == "trike" and M.mountCount == mountsFly + 1,
     "flying pterosaur can swap mounts")
 check(P.flyT == 0, "swapping lands on the new mount")
+
+startFresh()
+Game.debugSpawnMount("pter", P.x, P.y + 2.2)
+step(.05, { mount = true, skill = true, stop = true })
+check(M.current.key == "pter" and P.flyT == 0, "mounting a pterosaur queues the simultaneous takeoff")
+local eggAfterSwap = T.addEgg(P.x, P.y)
+step(.05, { stop = true })
+check(P.flyT > 0 and not eggAfterSwap.dead, "queued takeoff starts before ground pickups")
 
 io.write("parasaur chicks as shield (1.2.7)\n")
 startFresh()
@@ -555,6 +566,28 @@ Game.debugSpawnObstacle("bush", P.x, P.y); step(.05)
 check(P.heading == hCharge, "转向灌木在冲锋期间不生效")
 Game.debugSpawnObstacle("mushroom", P.x, P.y); step(.05)
 check(P.confuseT == 0, "蘑菇丛在冲锋期间不生效")
+
+io.write("charge protects against hostile projectiles (1.2.7)\n")
+for _, species in ipairs({ "trike", "ankylo" }) do
+    startFresh()
+    Game.debugSpawnMount(species, P.x, P.y + 2.2)
+    step(.05, { mount = true, stop = true })
+    P.invulnT = 0
+    step(.05, { skill = true, stop = true })
+    local attacker = Game.debugSpawnEnemy("dein", P.x, P.y + 5)
+    attacker.blocker, attacker.shooter, attacker.shootT = true, false, 0
+    steps(22, .05, { stop = true })
+    check(P.chargeT > 0 and P.hp == Config.run.hpMax and not P.stunned,
+        species .. " blocks a wild Deinonychus volley while charging")
+
+    P.chargeT = .01
+    attacker.shootT = 0
+    steps(22, .05, { stop = true })
+    check(P.chargeT == 0 and P.hp == Config.run.hpMax - 1,
+        species .. " takes projectile damage after the charge ends")
+    P.chargeT = 1
+    check(P:hurt(true, "Lethal collision") == "died", species .. " remains vulnerable to lethal hits")
+end
 
 io.write("T-Rex only ramps while you hold one heading (1.2.6)\n")
 startFresh()

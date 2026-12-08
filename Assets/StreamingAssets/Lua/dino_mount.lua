@@ -9,7 +9,6 @@
 local Config = require("dino_config")
 local Data = require("dino_data")
 local Dino = require("dino_dinos")
-local I = require("input")
 local U = require("util")
 local fx = require("fx")
 
@@ -93,6 +92,13 @@ function M.useSkill(P)
     return true
 end
 
+function M.tryTakeoff(P, skill)
+    if info().active ~= "fly" then return false end
+    local requested = skill or M.current.takeoffPending
+    M.current.takeoffPending = nil
+    return requested == true and M.useSkill(P)
+end
+
 local function passives(dt, P)
     local d = info()
     if d.passive == "devour" then
@@ -137,7 +143,7 @@ function M.syncChicks(P, force)
 end
 
 -- ------------------------------------------------------------------ update
-function M.update(dt, P, T, skill)
+function M.update(dt, P, T, takeMount, skill)
     -- rope prompt: pure proximity (设计调整) - within C.mount.range the
     -- nearest sleeping dinosaur is mountable, from any heading, even behind.
     M.prompt = nil
@@ -172,7 +178,7 @@ function M.update(dt, P, T, skill)
     end
 
     -- K: mount
-    if M.prompt and I.mount() then
+    if M.prompt and takeMount then
         local it = M.prompt
         -- 旧恐龙留在原地，逐渐退出视野
         local dOld = Data.mounts[M.current.key]
@@ -193,7 +199,14 @@ function M.update(dt, P, T, skill)
     end
 
     -- Space: skill
-    if skill then M.useSkill(P) end
+    if skill then
+        if info().active == "fly" then
+            -- A mount swap or fruit may have made flight available this frame.
+            M.current.takeoffPending = M.current.uses > 0
+        else
+            M.useSkill(P)
+        end
+    end
 
     passives(dt, P)
     M.syncChicks(P, false)

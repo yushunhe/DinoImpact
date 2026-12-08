@@ -180,15 +180,15 @@ function Game.update(dt)
             return
         end
 
-        local skill = I.skill()
-        if skill and M.current.key == "pter" and not I.mount() then
-            -- Take off before evaluating ground interactions for this frame.
-            skill = not M.useSkill(P)
+        local takeMount, skill = I.mount(), I.skill()
+        if M.tryTakeoff(P, skill) then
+            -- A successful takeoff takes priority over swapping mounts.
+            takeMount, skill = false, false
         end
         P.update(dt)
         W.update(dt, P)
         T.update(dt, P)      -- obstacles, items, enemies, arrows
-        M.update(dt, P, T, skill)
+        M.update(dt, P, T, takeMount, skill)
         UI.updateHud(P, M)
 
         if not P.alive then
