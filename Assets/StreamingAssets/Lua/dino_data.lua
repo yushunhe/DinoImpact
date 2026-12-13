@@ -44,6 +44,9 @@ D.items = {
 local compsRun = { "mount_comps_run0", "mount_comps_run1" }
 local trikeRun = { "mount_trike_run0", "mount_trike_run1" }
 local ankyloRun = { "mount_ankylo_run0", "mount_ankylo_run1" }
+local trexChase = { "enemy_trex", "enemy_trex_run1" }
+local paraRun = { "mount_para_run0", "mount_para_run1" }
+local paraBabyRun = { "enemy_para_baby", "enemy_para_baby_run1" }
 local deinRun = { "mount_dein_run0", "mount_dein_run1" }
 local deinFire = { "mount_dein_fire0", "mount_dein_fire1" }
 local pterFlight = { "mount_pter_fly0", "mount_pter_fly1" }
@@ -60,15 +63,15 @@ D.enemies = {
         patterns = { "charge", "wall" },
     },
     trex = {
-        label = "T-REX", sprite = "enemy_trex", radius = 1.3, def = 0,
+        label = "T-REX", sprite = trexChase[1], run = trexChase, radius = 1.3, def = 0,
         contact = "lethal",
         dwell = 12,        -- gives up after this many seconds
         rampTime = 5.5,    -- 1113 反馈：加速过程拉长，配合大视野给反应时间
     },
     para = {
-        label = "PARASAUROLOPHUS", sprite = "enemy_para", radius = 1.1, def = 2,
+        label = "PARASAUROLOPHUS", sprite = paraRun[1], radius = 1.1, def = 2,
         contact = "hit",
-        babies = { sprite = "enemy_para_baby", radius = .5, def = 1 },
+        babies = { sprite = paraBabyRun[1], run = paraBabyRun, radius = .5, def = 1 },
         scatterR = 3.4,    -- 1113 反馈：更近才炸开，四散感更强
     },
     ankylo = {
@@ -128,7 +131,8 @@ D.mounts = {
         chargeDur = 3.5,                    -- 1113：持续加长
     },
     trex = {
-        label = "T-REX HATCHLING", speedMul = 1.00, uses = 5, def = 3, riderSeat = .76,
+        label = "T-REX HATCHLING", speedMul = 1.00, uses = 5, def = 3,
+        riderSeat = .27, artistPose = true,
         active = "jump", passive = "devour",
         run = { "mount_trex_run0", "mount_trex_run1" },
         idle = "mount_trex_run0", sleep = "mount_trex_sleep",
@@ -143,10 +147,11 @@ D.mounts = {
         jumpDur = .7,
     },
     para = {
-        label = "PARASAUROLOPHUS", speedMul = .95, uses = 2, def = 2, riderSeat = .82,
+        label = "PARASAUROLOPHUS", speedMul = .95, uses = 2, def = 2,
+        riderSeat = .40, artistPose = true,
         active = nil, passive = "shield",
-        run = { "mount_para_run0", "mount_para_run1" },
-        idle = "mount_para_run0", sleep = "mount_para_sleep",
+        run = paraRun,
+        idle = paraRun[1], sleep = "mount_para_sleep",
     },
     pter = {
         label = "PTERANODON", speedMul = 1.05, uses = 1, def = 1,

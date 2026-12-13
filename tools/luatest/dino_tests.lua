@@ -524,15 +524,49 @@ check(P.flyT > 0 and not eggAfterSwap.dead, "queued takeoff starts before ground
 
 io.write("parasaur chicks as shield (1.2.7)\n")
 startFresh()
-Game.debugSpawnMount("para", P.x, P.y + 2.2)
+local sleepingPara = Game.debugSpawnMount("para", P.x, P.y + 2.2)
+local artEntities = host._debug.entities()
+check(artEntities[sleepingPara.id].kind == "mount_para_sleep", "the sleeping parasaur uses its closed-eye sprite")
 steps(1, .05)
 step(.05, { mount = true })
 check(M.current.uses == 2, "parasaur rides with two babies")
+check(P.spriteName:match("^mount_para_run") and artEntities[M.chicks[1]].kind == "enemy_para_baby",
+    "the mounted parasaur and its followers use the adult and baby art")
 local hpP = P.hp
 P.invulnT = 0; P.stunned = false
 Game.debugSpawnObstacle("rock", P.x, P.y); step(.05)
 check(M.current.uses == 1, "a hit costs a chick, not a heart")
 check(P.hp == hpP, "the rider keeps their hearts")
+
+io.write("wild parasaur and chasing T-Rex poses\n")
+startFresh()
+artEntities = host._debug.entities()
+local wildBaby = Game.debugSpawnEnemy("para", P.x + 6, P.y + 10)
+local wildAdult = D.enemies[1]
+local chaseRex = Game.debugSpawnEnemy("trex", P.x - 6, P.y - 8)
+step(Config.player.animRate * 1.1, { stop = true })
+check(wildAdult.still and artEntities[wildAdult.id].kind == "mount_para_run0"
+    and artEntities[wildAdult.id].sprite == nil, "the wild adult keeps its first pose while standing")
+check(not wildBaby.fled and artEntities[wildBaby.id].sprite == nil, "the chick holds its first pose before scattering")
+check(artEntities[chaseRex.id].sprite == "enemy_trex_run1", "the chasing T-Rex alternates between its two poses")
+wildBaby.x, wildBaby.y = P.x + 2, P.y + 1
+wildBaby.t = 0
+step(Config.player.animRate * 1.1, { stop = true })
+check(wildBaby.fled and artEntities[wildBaby.id].sprite == "enemy_para_baby_run1",
+    "the chick alternates stride frames once it scatters")
+
+io.write("T-Rex hatchling mount poses\n")
+do
+    startFresh()
+    local entities = host._debug.entities()
+    local hatchling = Game.debugSpawnMount("trex", P.x, P.y + 2.2)
+    check(entities[hatchling.id].kind == "mount_trex_sleep", "the hatchling uses its separate resting art")
+    step(.05, { mount = true, stop = true })
+    check(M.current.key == "trex" and P.spriteName == "mount_trex_run0",
+        "mounting swaps the player to the hatchling stride art")
+    step(Config.player.animRate * 1.1)
+    check(entities[P.id].sprite == "mount_trex_run1", "the mounted hatchling alternates stride frames")
+end
 
 io.write("chicks gone -> hearts at risk (1.2.7)\n")
 startFresh()

@@ -28,8 +28,9 @@ local function add(list, kind, x, y, radius, data)
     d.id = Host.entity.new(d.sprite or kind, x, y, 0)
     if list == Dino.enemies then
         local species = Data.enemies[kind]
-        d.run = species and species.run
-        local scale = Config.dinoScale * (d.run and Config.mount.groundScale or 1)
+        d.run = d.run or (species and species.run)
+        local mountArt = d.run and d.run[1]:match("^mount_")
+        local scale = Config.dinoScale * (mountArt and Config.mount.groundScale or 1)
         Host.entity.setScale(d.id, scale, scale, 1)
         if d.run then
             d.rotZ = d.rotZ or -math.deg(U.atan2(d.vx or 0, d.vy or 0))
@@ -200,7 +201,7 @@ function Dino.spawnEvent(kind, P, y)
             local ang = (i / nb) * U.tau + r() * .6
             add(Dino.enemies, kind .. "_baby",
                 x0 + math.cos(ang) * 1.7, y + math.sin(ang) * 1.5, bd.radius, {
-                sprite = bd.sprite, def = bd.def, hp = bd.def, baby = true,
+                sprite = bd.sprite, run = bd.run, def = bd.def, hp = bd.def, baby = true,
                 cx = x0, cy = y,
             })
         end
@@ -598,6 +599,7 @@ function Dino.update(dt, P, T)
                 local ax, ay = e.x - (e.cx or e.x), e.y - (e.cy or e.y)
                 local ang = U.atan2(ay, ax) + (math.random() * 2 - 1) * .5
                 e.vx, e.vy = math.cos(ang) * 7, math.sin(ang) * 7
+                Host.entity.setRot(e.id, 0, 0, -math.deg(U.atan2(e.vx, e.vy)))
             end
             if e.fled then e.x = e.x + e.vx * dt; e.y = e.y + e.vy * dt end
 
@@ -614,7 +616,7 @@ function Dino.update(dt, P, T)
             if e.vy then e.y = e.y + e.vy * dt end
         end
 
-        if e.run then
+        if e.run and (not e.baby or e.fled) then
             local poses = e.fireFrame and Data.enemies[e.kind].fire or e.run
             local frame = e.fireFrame or (1 + math.floor(e.t / Config.player.animRate) % #poses)
             if poses[frame] ~= e.pose then

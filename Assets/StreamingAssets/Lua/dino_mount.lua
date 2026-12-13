@@ -128,7 +128,7 @@ function M.syncChicks(P, force)
         end
     end
     while #M.chicks < want do
-        local chick = Host.entity.new("enemy_para_baby", 0, -100, 0)
+        local chick = Host.entity.new(Data.enemies.para.babies.sprite, 0, -100, 0)
         Host.entity.setScale(chick, Config.dinoScale, Config.dinoScale, 1)
         M.chicks[#M.chicks + 1] = chick
     end

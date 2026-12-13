@@ -32,7 +32,9 @@ namespace DinoImpact
             if (name == "rider" || name.StartsWith("rider_") ||
                 name.StartsWith("mount_comps_") || name.StartsWith("mount_trike_") ||
                 name.StartsWith("mount_ankylo_") || name.StartsWith("mount_dein_") ||
-                name.StartsWith("mount_pter_")) return raw;
+                name.StartsWith("mount_pter_") || name.StartsWith("mount_para_") || name.StartsWith("mount_trex_") ||
+                name == "enemy_trex" || name == "enemy_trex_run1" ||
+                name.StartsWith("enemy_para_baby")) return raw;
             Vector2 pivot = new Vector2(.5f, .5f);
             if (name.StartsWith("dino_") || name.StartsWith("mount_") ||
                 name.StartsWith("enemy_"))
@@ -497,11 +499,12 @@ namespace DinoImpact
             float ppu = 22f;
             Feature feat = Feature.None;
 
-            if (isMount)
+            if (rest.EndsWith("_run0")) { sp = rest.Substring(0, rest.Length - 5); frame = 1; }
+            else if (rest.EndsWith("_run1")) { sp = rest.Substring(0, rest.Length - 5); frame = 2; }
+            else if (isMount && rest.EndsWith("_sleep"))
             {
-                if (rest.EndsWith("_run0")) { sp = rest.Substring(0, rest.Length - 5); frame = 1; }
-                else if (rest.EndsWith("_run1")) { sp = rest.Substring(0, rest.Length - 5); frame = 2; }
-                else if (rest.EndsWith("_sleep")) { sp = rest.Substring(0, rest.Length - 6); sleeping = true; }
+                sp = rest.Substring(0, rest.Length - 6);
+                sleeping = true;
             }
 
             Palette p;
