@@ -116,6 +116,32 @@ namespace SurfImpact
 
         // ------------------------------------------------------------ public API
 
+        public void Backdrop(string name, Texture2D texture, Color background)
+        {
+            DestroyEntry(name);
+            var go = new GameObject("backdrop_" + name, typeof(RectTransform), typeof(RawImage));
+            go.transform.SetParent(_content, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var fill = go.GetComponent<RawImage>();
+            fill.color = background;
+            fill.raycastTarget = false;
+            _entries[name] = new Entry { go = go, rt = rt };
+
+            if (texture == null) return;
+
+            var art = new GameObject("art", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+            art.transform.SetParent(rt, false);
+            var image = art.GetComponent<RawImage>();
+            image.texture = texture;
+            image.raycastTarget = false;
+            var fitter = art.GetComponent<AspectRatioFitter>();
+            fitter.aspectRatio = (float)texture.width / texture.height;
+            fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        }
+
         public void Label(string name, string text, float x, float y, int size, Color color, string align)
         {
             DestroyEntry(name);

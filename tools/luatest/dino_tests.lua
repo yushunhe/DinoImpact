@@ -62,12 +62,13 @@ end
 io.write("boot / menu\n")
 Game.init()
 check(Game.state == "menu", "boots into menu")
-check(host._debug.visible().menu_bg == true, "menu visible")
+check(host._debug.visible().menu_bg == true, "cover visible at startup")
 check(countEntities() > 5, "scenery spawned")
 
 io.write("start run / default mount\n")
 check(host._debug.click("menu_start"), "start button works")
 check(Game.state == "playing", "click starts the run")
+check(host._debug.visible().menu_bg == false, "cover hides when the run starts")
 check(M.current.key == "comps" and Data.mounts.comps.label == "ORNITHOMIMUS",
     "default ride is an Ornithomimus (1.2.7)")
 check(P.hp == 3 and Config.run.hpMax == 5, "run starts with 3 of 5 hearts")
@@ -1030,7 +1031,7 @@ check(Game.state == "playing" and P.y == 0, "R restarts")
 
 io.write("menu round trip\n")
 Game.enterMenu()
-check(Game.state == "menu" and host._debug.visible().menu_bg == true, "back to menu")
+check(Game.state == "menu" and host._debug.visible().menu_bg == true, "cover visible again after returning to the menu")
 
 io.write("endless plain and bounded entities\n")
 startLive()

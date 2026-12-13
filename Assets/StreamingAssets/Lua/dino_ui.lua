@@ -160,18 +160,15 @@ function UI.init()
     }
 
     -- Title -----------------------------------------------------------------
-    Host.ui.panel("menu_bg", .5, .5, 1920, 1080, C.ink)
-    Host.ui.label("menu_title", Config.title, .5, .175, 108, C.accent, "center")
-    Host.ui.label("menu_sub", Config.subtitle .. "  -  LUA-POWERED", .5, .255, 25, C.accent2, "center")
-    Host.ui.label("menu_best", "BEST  0", .5, .325, 24, C.gold, "center")
-    Host.ui.button("menu_start", "START RUN", .5, .44, 380, 74, action("start"))
-    Host.ui.label("menu_controls", "A / D   STEP HEADING     W   SNAP TO CENTER", .5, .55, 23, C.white, "center")
-    Host.ui.label("menu_controls2", "S   STOP FORWARD      J   SHOOT ARROW      K   MOUNT      SPACE   SKILL", .5, .60, 21, C.accent2, "center")
-    Host.ui.label("menu_goal", "You ride automatically. Dodge or shoot. Collect eggs. Swap dinos.", .5, .675, 23, C.white, "center")
-    Host.ui.label("menu_footer", "ENTER START      ARROWS / WASD TO MOVE", .5, .93, 16, C.muted, "center")
+    Host.ui.backdrop("menu_bg", "Dino/title_cover", C.ink)
+    Host.ui.panel("menu_card", .5, .815, 760, 350, C.panel)
+    Host.ui.label("menu_title", Config.title, .5, .697, 64, C.accent, "center")
+    Host.ui.label("menu_best", "BEST  0", .5, .75, 22, C.white, "center")
+    Host.ui.button("menu_start", "START RUN", .5, .805, 344, 60, action("start"))
+    Host.ui.label("menu_footer", "PRESS ENTER TO START", .5, .872, 18, C.white, "center")
+    Host.ui.label("menu_controls", "A/D STEER    W CENTER    S STOP    J SHOOT    K MOUNT    SPACE SKILL", .5, .951, 18, C.muted, "center")
     UI.menuNames = {
-        "menu_bg", "menu_title", "menu_sub", "menu_best", "menu_start",
-        "menu_controls", "menu_controls2", "menu_goal", "menu_footer",
+        "menu_bg", "menu_card", "menu_title", "menu_best", "menu_start", "menu_controls", "menu_footer",
     }
     styleButton("menu_start")
 
@@ -186,16 +183,17 @@ function UI.init()
 
     if Host.ui.windowSize then
         for _, choice in ipairs({
-            { screen = "menu", names = UI.menuNames, y = .79 },
+            { screen = "menu", names = UI.menuNames, y = .871, h = 52 },
             { screen = "pause", names = UI.pauseNames, y = .81 },
         }) do
             local name = choice.screen .. "_window"
-            Host.ui.button(name, "WINDOW SIZE   " .. Host.ui.windowSize(), .5, choice.y, 440, 64,
+            Host.ui.button(name, "WINDOW SIZE   " .. Host.ui.windowSize(), .5, choice.y, 440, choice.h or 64,
                 action("window_size"))
             styleButton(name)
             table.insert(choice.names, name)
             table.insert(SCREENS[choice.screen], { name = name, action = "window_size" })
         end
+        Host.ui.setPos("menu_footer", .5, .92)
         Host.ui.setText("menu_footer", "ARROWS / WASD TO SELECT      ENTER TO CONFIRM")
     end
 
@@ -413,8 +411,6 @@ function UI.updateMenu(dt)
     UI.titleT = UI.titleT + dt
     local s = 1 + math.sin(UI.titleT * 2.2) * .015
     Host.ui.setScale("menu_title", s)
-    local s2 = 1 + math.sin(UI.titleT * 1.7 + 1) * .01
-    Host.ui.setScale("menu_sub", s2)
 end
 
 function UI.update(dt)

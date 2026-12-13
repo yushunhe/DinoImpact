@@ -429,6 +429,12 @@ namespace DinoImpact
                     (int)NumArg(a, 4, 28), ColorArg(a, 5, Color.white), StrArg(a, 6, "center"));
                 return DynValue.Nil;
             }));
+            ui.Set("backdrop", Fn((s, a) =>
+            {
+                var texture = Resources.Load<Texture2D>(StrArg(a, 1, ""));
+                _ui.Backdrop(StrArg(a, 0, "backdrop"), texture, ColorArg(a, 2, Color.black));
+                return DynValue.Nil;
+            }));
             ui.Set("panel", Fn((s, a) =>
             {
                 _ui.Panel(StrArg(a, 0, "panel"), (float)NumArg(a, 1, .5), (float)NumArg(a, 2, .5),

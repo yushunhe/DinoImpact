@@ -171,6 +171,7 @@ function M.new()
             texts[name] = text
             visible[name] = true
         end,
+        backdrop = function(name) visible[name] = true end,
         panel = function(name) visible[name] = true end,
         button = function(name, text, x, y, w, h, cb)
             buttons[name] = { text = text, callback = cb }
