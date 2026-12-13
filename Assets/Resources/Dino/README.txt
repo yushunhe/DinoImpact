@@ -53,10 +53,12 @@ uncompressed, pivot (0.5, 0.40). Each swap point measures the scaled sprite
 in Unity to set its ring diameter, interaction radius and marker height.
 
 The same exporter registers the Deinonychus (mount_dein_*) and Pteranodon
-(mount_pter_*) frames. It transfers shading from dein-pter-paintover.png onto
-the original chilong and yilong poses. The two frames in dein-tail-whip.png
-show the coil and release. Feathers leave the extended tail along local +X.
-Pteranodon folds its wings on the ground and opens them in flight.
+(mount_pter_*) frames from the original chilong and yilong poses. It applies
+the blue palette from dein-blue-palette.png to Deinonychus. The jump frames
+spread both small wings, and dein-tail-whip.png supplies the coil and release.
+Feathers leave the extended tail along local +X. Pteranodon uses a single
+membrane color sampled from pter-flat-membranes.png and the smooth body
+from the original pose in every frame.
 
 Current vegetation set
 ----------------------

@@ -58,8 +58,8 @@ function M.reset(P)
         if Host.entity.exists(M.strays[i]) then Host.entity.kill(M.strays[i]) end
         table.remove(M.strays, i)
     end
-    M.syncChicks(P, true)
     applyMount("comps", P)   -- 开局默认骑乘一只似鸟龙
+    M.syncChicks(P, true)
 end
 
 -- 能量果实：重置当前骑乘恐龙的技能次数（1.2.4 (2)）
@@ -99,21 +99,11 @@ function M.tryTakeoff(P, skill)
     return requested == true and M.useSkill(P)
 end
 
-local function passives(dt, P)
+local function passives(P)
     local d = info()
     if d.passive == "devour" then
         -- 靠近可被击杀的恐龙时直接一口吞掉（睡觉龙也算，1113 反馈）
         Dino.killNear(P.x, P.y + .6, d.devourR, true)
-    elseif d.passive == "feather" then
-        local current = M.current
-        current.featherCooldown = math.max(0, (current.featherCooldown or 0) - dt)
-        if current.featherCooldown <= 0 and P.alive and not P.tailWhip then
-            local target = Dino.findFeatherTarget(P.x, P.y, Config.feather.targetRange)
-            if target then
-                P:startFeatherWhip(target)
-                current.featherCooldown = Config.feather.cooldown
-            end
-        end
     end
 end
 
@@ -127,18 +117,31 @@ function M.syncChicks(P, force)
             table.remove(M.chicks, i)
         end
     end
+    local poses = Data.enemies.para.babies.run
     while #M.chicks < want do
-        local chick = Host.entity.new(Data.enemies.para.babies.sprite, 0, -100, 0)
-        Host.entity.setScale(chick, Config.dinoScale, Config.dinoScale, 1)
+        local chick = Host.entity.new(poses[1], 0, -100, 0)
+        local scale = Config.dinoScale * Config.para.babyScale
+        Host.entity.setScale(chick, scale, scale, 1)
         M.chicks[#M.chicks + 1] = chick
     end
     while #M.chicks > want do
         local c = table.remove(M.chicks)
         if Host.entity.exists(c) then Host.entity.kill(c) end
     end
-    for i = 1, #M.chicks do
+    if #M.chicks == 0 then return end
+    local heading = Config.heading.angleDeg[P.heading]
+    local angle = heading * U.rad
+    local sin, cos = math.sin(angle), math.cos(angle)
+    local stride = math.floor(P.distance / (Config.run.speed0 * Config.player.animRate))
+    local behind = Config.mount.chickBehind * Config.dinoScale
+    for i, chick in ipairs(M.chicks) do
         local side = (i % 2 == 1) and -1 or 1
-        Host.entity.setPos(M.chicks[i], P.x + side * .9 * Config.dinoScale * math.ceil(i / 2), P.y - .5 * Config.dinoScale, .1)
+        local across = side * Config.mount.chickSide * Config.dinoScale
+        local x = P.x + across * cos - behind * sin
+        local y = P.y - across * sin - behind * cos
+        Host.entity.setPos(chick, x, y, .1)
+        Host.entity.setRot(chick, 0, 0, -heading)
+        Host.entity.setSprite(chick, poses[1 + (stride + i - 1) % #poses])
     end
 end
 
@@ -208,7 +211,7 @@ function M.update(dt, P, T, takeMount, skill)
         end
     end
 
-    passives(dt, P)
+    passives(P)
     M.syncChicks(P, false)
 
     -- cull abandoned dinosaurs once they are far behind

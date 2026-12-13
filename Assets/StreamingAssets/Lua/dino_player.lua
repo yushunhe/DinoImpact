@@ -10,7 +10,6 @@ local Dino = require("dino_dinos")
 local I = require("input")
 local U = require("util")
 local fx = require("fx")
-local Light = require("dino_light")
 
 local H = Config.heading
 local R = Config.run
@@ -27,13 +26,13 @@ local P = {
     x = 0, y = 0,
     heading = 0,
     distance = 0, eggs = 0,
-    hp = R.hpMax,
+    hp = R.hpStart,
     radius = Config.player.radius,
     alive = true,
 
     -- status timers
     invulnT = 0, stunned = false,
-    slowT = 0, boostT = 0, confuseT = 0,
+    slowT = 0, lightningT = 0, confuseT = 0,
     airborneT = 0, airMax = 0, flyT = 0, flyMax = 0,
     chargeT = 0, boostSkillT = 0, boostSkillMul = 1, pushT = 0,
     effectCd = 0,
@@ -50,16 +49,12 @@ local P = {
     fxT = 0,              -- 技能状态特效节拍器
     spriteSet = { run = { "dino_run0", "dino_run1" }, idle = "dino_idle" },
 
-    id = nil, shadowId = nil, riderId = nil,
+    id = nil, chargeId = nil, riderId = nil,
     animT = 0, frame = 0, spriteName = nil, riderSprite = nil,
     cam = { x = 0, y = Config.camera.yOffset, size = Config.camera.size },
 }
 
 -- ------------------------------------------------------------------ speed
--- 玩家接触阴影位置（第 3 步）：脚下 + 太阳方向偏移。
-local function shadowX() return P.x + (Light.shadowOffset()) end
-local function shadowY() local _, oy = Light.shadowOffset(); return P.y + .04 + oy end
-
 local function cruise()
     local ramp = 1 + R.rampStep * (P.distance / R.rampDist)
     return R.speed0 * math.min(R.rampMax, ramp)
@@ -70,8 +65,10 @@ local function currentSpeed()
     if P.braking then return 0 end   -- 1113 反馈：S 停止前进
     local mul = P.mountMul
     if P.slowT > 0 then mul = mul * E.slowMul end
-    if P.boostT > 0 then mul = mul * E.boostMul end
+    if P.lightningT > 0 then mul = mul * Config.lightning.mul end
     if P.boostSkillT > 0 then mul = mul * P.boostSkillMul end
+    if P.flyT > 0 then mul = mul * Config.skills.flySpeedMul end
+    if P.chargeT > 0 then mul = mul * Config.skills.chargeSpeedMul end
     if P.pushT > 0 then mul = mul * E.jumpPush end
     if P.blockT > 0 then mul = mul * R.treeSlow end
     return cruise() * mul
@@ -79,6 +76,10 @@ end
 
 local function headingAngle()
     return H.angleDeg[P.heading] or 0
+end
+
+local function groundScale()
+    return Config.mount.groundScale * Config.dinoScale * (P.spriteSet.visualScale or 1)
 end
 
 function P.speed()
@@ -139,10 +140,31 @@ local function mountOrder(mountY)
     return P.flyT > 0 and FLIGHT_ORDER or math.floor(-mountY * 8 + .5)
 end
 
+local function clearChargeImpact()
+    if P.chargeId then Host.entity.kill(P.chargeId); P.chargeId = nil end
+end
+
+local function syncChargeImpact(mountY, tilt, scale)
+    local head = P.spriteSet.chargeHead
+    if P.chargeT <= 0 or not head then
+        clearChargeImpact()
+        return
+    end
+    local a = -tilt * U.rad
+    local x = P.x + math.sin(a) * head * scale
+    local y = mountY + math.cos(a) * head * scale
+    if not P.chargeId then P.chargeId = Host.entity.new("charge_impact", x, y, -.4) end
+    local pulse = 1 + math.sin(Host.time() * 24) * .07
+    Host.entity.setPos(P.chargeId, x, y, -.4)
+    Host.entity.setRot(P.chargeId, 0, 0, tilt)
+    Host.entity.setScale(P.chargeId, scale * pulse, scale * pulse, 1)
+    Host.entity.setOrder(P.chargeId, mountOrder(mountY) + 2)
+end
+
 local function syncRider(mountY, tilt, airScale, visible)
     if not P.riderId then return end
     local bodyScale = Config.dinoScale * airScale
-    local seat = (P.spriteSet.riderSeat or Config.rider.seat) * bodyScale
+    local seat = (P.spriteSet.riderSeat or Config.rider.seat) * bodyScale * (P.spriteSet.visualScale or 1)
     local angle = -tilt * U.rad
     local scale = (P.spriteSet.artistPose and Config.rider.artistMountScale or Config.rider.scale) * bodyScale
     setRiderSprite()
@@ -158,7 +180,6 @@ function P.syncVisual()
         Host.entity.setPos(P.id, P.x, P.y, 0)
         Host.entity.setOrder(P.id, mountOrder(P.y))
     end
-    if P.shadowId then Host.entity.setPos(P.shadowId, shadowX(), shadowY(), .2) end
     syncRider(P.y, -headingAngle(), 1, true)
     cameraSnap()
 end
@@ -171,7 +192,8 @@ local function setSprite(name)
 end
 
 function P.clear()
-    for _, k in ipairs({ "id", "shadowId", "riderId" }) do
+    clearChargeImpact()
+    for _, k in ipairs({ "id", "riderId" }) do
         if P[k] then Host.entity.kill(P[k]); P[k] = nil end
     end
     P.spriteName, P.riderSprite = nil, nil
@@ -181,11 +203,11 @@ function P.reset()
     P.x, P.y = 0, 0
     P.heading = 0
     P.distance, P.eggs = 0, 0
-    P.hp = R.hpMax
+    P.hp = R.hpStart
     P.alive = true
     P.deathReason = nil
     P.invulnT, P.stunned = 0, false
-    P.slowT, P.boostT, P.confuseT = 0, 0, 0
+    P.slowT, P.lightningT, P.confuseT = 0, 0, 0
     P.airborneT, P.airMax, P.flyT, P.flyMax, P.chargeT = 0, 0, 0, 0, 0
     P.boostSkillT, P.boostSkillMul, P.pushT = 0, 1, 0
     P.blockT = 0
@@ -198,10 +220,9 @@ function P.reset()
     P.onShield = nil
 
     P.clear()
-    P.shadowId = Host.entity.new(Config.sprites.shadow, shadowX(), shadowY(), .2)
-    Host.entity.setScale(P.shadowId, 1.05 * Config.dinoScale, .9 * Config.dinoScale, 1)
     P.id = Host.entity.new(P.spriteSet.idle, P.x, P.y, 0)
-    Host.entity.setScale(P.id, Config.mount.groundScale * Config.dinoScale, Config.mount.groundScale * Config.dinoScale, 1)
+    local scale = groundScale()
+    Host.entity.setScale(P.id, scale, scale, 1)
     P.riderSprite = riderSpriteName()
     P.riderId = Host.entity.new(P.riderSprite, P.x, P.y, -.3)
     syncRider(P.y, 0, 1, true)
@@ -210,10 +231,16 @@ function P.reset()
 end
 
 function P.setMountSprites(set)
+    P.chargeT = 0
+    clearChargeImpact()
     P.spriteSet = set
     P.tailWhip = nil
     P.frame, P.animT, P.shootPoseT = 0, 0, 0
     setSprite(set.idle)
+    if P.id then
+        local scale = groundScale()
+        Host.entity.setScale(P.id, scale, scale, 1)
+    end
     if P.riderId then setRiderSprite() end
 end
 
@@ -300,9 +327,7 @@ function P:applyEffect(kind)
     if not canEffect() then return false end
     P.effectCd = E.reuseCd
     if kind == "slow" then P.slowT = E.slowDur
-    elseif kind == "boost" then P.boostT = E.boostDur
     elseif kind == "confuse" then P.confuseT = E.confuseDur
-    elseif kind == "turn" then P:forceTurn()
     elseif kind == "jump" then P:airborne(E.jumpDur, true)
     end
     return true
@@ -328,6 +353,10 @@ function P:boostSkill(dur, mul)
     P.boostSkillMul = mul or 2.2
 end
 
+function P:collectLightning()
+    P.lightningT = Config.lightning.dur
+end
+
 -- ------------------------------------------------------------------ archery
 function P:shoot()
     if P.stunned or not P.alive then return false end
@@ -336,13 +365,12 @@ function P:shoot()
     P.shootPoseT = Config.rider.shootPoseTime
     if P.arrows == A.max - 1 then P.arrowT = A.regen end
     local a = headingAngle() * U.rad
-    Dino.spawnArrow(P.x, P.y + .4, math.sin(a), math.cos(a))
+    if P.spriteSet.featherShot then
+        Dino.startTailWhip(P, a, -headingAngle(), Config.feather.windup)
+    else
+        Dino.spawnArrow(P.x, P.y + .4, math.sin(a), math.cos(a))
+    end
     return true
-end
-
-function P:startFeatherWhip(target)
-    local heading = U.atan2(target.x - self.x, target.y - self.y)
-    Dino.startTailWhip(self, heading, -headingAngle(), target)
 end
 
 function P:collectEgg()
@@ -369,7 +397,7 @@ function P.update(dt)
     local dec = function(t) return math.max(0, t - dt) end
     P.invulnT = dec(P.invulnT)
     P.slowT = dec(P.slowT)
-    P.boostT = dec(P.boostT)
+    P.lightningT = dec(P.lightningT)
     P.confuseT = dec(P.confuseT)
     P.airborneT = dec(P.airborneT)
     P.flyT = dec(P.flyT)
@@ -400,18 +428,18 @@ function P.update(dt)
     if P.y < 0 then P.y = 0 end
     P.distance = P.distance + speed * dt
 
-    -- animation (frozen while stunned)
-    if speed > .1 then
-        P.animT = P.animT + dt
-        local rate = Config.player.animRate
-        if P.animT >= rate then
-            P.animT = P.animT - rate
-            P.frame = (P.frame + 1) % #P.spriteSet.run
-        end
-    end
     local frames = P.spriteSet.run
     if P.flyT > 0 and P.spriteSet.fly then
         frames = P.spriteSet.fly
+    elseif P.airborneT > 0 and P.spriteSet.jump then
+        frames = P.spriteSet.jump
+    end
+    if speed > .1 or P.flyT > 0 then
+        local rate = Config.player.animRate
+        P.animT = P.animT + dt
+        local advance = math.floor(P.animT / rate)
+        P.animT = P.animT % rate
+        P.frame = (P.frame + advance) % #frames
     end
 
     -- 1113 反馈：技能/受幻状态要有明显特效
@@ -420,12 +448,9 @@ function P.update(dt)
         if P.confuseT > 0 then
             P.fxT = .28
             fx.event("sparkle", P.x + (math.random() * 2 - 1) * .4, P.y + 1.15, .5)
-        elseif P.boostSkillT > 0 then
+        elseif P.boostSkillT > 0 or P.lightningT > 0 or (P.flyT > 0 and speed > .1) then
             P.fxT = .09
             fx.event("boost", P.x, P.y, .45)
-        elseif P.chargeT > 0 then
-            P.fxT = .12
-            fx.event("impact", P.x, P.y - .35, .3)
         elseif P.flyT > 0 then
             P.fxT = .18
             fx.event("splash", P.x, P.y - .5, .35)
@@ -439,17 +464,17 @@ function P.update(dt)
     local airScale = 1
     if air > 0 then
         if flying then
-            airScale = 1.4
+            airScale = Config.mount.flightScale
         else
             local prog = 1 - P.airborneT / math.max(.001, P.airMax)
             airScale = 1 + .45 * math.sin(math.pi * U.clamp01(prog))
         end
     end
     local mountY = P.y + (air > 0 and .5 or 0)
+    local scale = groundScale() * airScale
     local fireFrame
-    tilt, fireFrame = Dino.stepTailWhip(P, dt, P.x, mountY,
-        Config.mount.groundScale * Config.dinoScale * airScale, tilt, false)
-    setSprite(fireFrame and P.spriteSet.fire[fireFrame] or frames[P.frame + 1])
+    tilt, fireFrame = Dino.stepTailWhip(P, dt, P.x, mountY, scale, tilt, false)
+    setSprite(fireFrame and P.spriteSet.fire[fireFrame] or frames[1 + P.frame % #frames])
     -- Only a grounded stun flashes, and the mount and rider flash together.
     local blink = P.invulnT > 0 and P.stunned and air <= 0
     local visible = not blink or math.floor(Host.time() / R.blinkRate) % 2 == 0
@@ -457,17 +482,11 @@ function P.update(dt)
         Host.entity.setPos(P.id, P.x, mountY, -0.2)
         Host.entity.setOrder(P.id, mountOrder(mountY))
         Host.entity.setRot(P.id, 0, 0, tilt)
-        local scale = Config.mount.groundScale * Config.dinoScale * airScale
         Host.entity.setScale(P.id, scale, scale, 1)
         Host.entity.setVisible(P.id, visible)
     end
     syncRider(mountY, tilt, airScale, visible)
-    if P.shadowId then
-        Host.entity.setPos(P.shadowId, shadowX(), shadowY(), .2)
-        local shadowScale = Config.dinoScale * (air > 0 and .6 or 1)
-        local stretch = 1.0 + math.min(.25, speed * .02)
-        Host.entity.setScale(P.shadowId, 1.05 * stretch * shadowScale, .9 * shadowScale, 1)
-    end
+    syncChargeImpact(mountY, tilt, scale)
 
     cameraFollow(dt)
 end
@@ -486,6 +505,7 @@ end
 
 function P.stop()
     P.stunned = true
+    clearChargeImpact()
     setSprite(P.spriteSet.idle)
 end
 

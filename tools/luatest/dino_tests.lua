@@ -1,5 +1,5 @@
 -- Headless tests for the design-doc dinosaur runner (docs/design-plan.md).
--- Covers: five-state heading, 3-heart damage model, obstacle effect classes,
+-- Covers: five-state heading, damage model, obstacle effect classes,
 -- items, archery, nuisance dinos, mount swap and skills.
 package.path = "tools/luatest/?.lua;Assets/StreamingAssets/Lua/?.lua;" .. package.path
 local Mock = require("mock_host")
@@ -70,7 +70,8 @@ check(host._debug.click("menu_start"), "start button works")
 check(Game.state == "playing", "click starts the run")
 check(M.current.key == "comps" and Data.mounts.comps.label == "ORNITHOMIMUS",
     "default ride is an Ornithomimus (1.2.7)")
-check(P.hp == 3, "run starts with 3 hearts")
+check(P.hp == 3 and Config.run.hpMax == 5, "run starts with 3 of 5 hearts")
+check(host._debug.texts().hud_hearts == "♥ ♥ ♥ ♡ ♡ ", "HUD shows two empty starting slots")
 check(P.arrows == 3, "run starts with 3 stored arrows")
 Game.debugClearTrack()
 
@@ -202,7 +203,8 @@ local sleeping = T.addSleepDino("trike", P.x, P.y)
 local restingScale = entities[sleeping.id].scale[1]
 D.spawnEvent("para", P, P.y + 15)
 local wild = D.enemies[#D.enemies]
-check(entities[wild.id].scale[1] == Config.dinoScale, "wild dinosaurs use the same scale")
+local wildScale = wild.baby and Config.para.babyScale or Data.enemies.para.visualScale
+check(entities[wild.id].scale[1] == Config.dinoScale * wildScale, "wild dinosaurs use species scale")
 step(.05, { mount = true })
 step(.05)
 local function checkMountedScale(airScale)
@@ -306,18 +308,15 @@ startFresh()
 Game.debugSpawnObstacle("grass_tuft", P.x, P.y); step(.05)
 check(P.slowT > 0 and P.speed() < Config.run.speed0 * 1.1, "草丛 slows")
 startFresh()
-Game.debugSpawnObstacle("mud", P.x, P.y); step(.05)
-check(P.boostT > 0 and P.speed() > Config.run.speed0, "泥潭 bumps speed")
-startFresh()
-Game.debugSpawnObstacle("bush", P.x, P.y)
+Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 P.heading = 2
 step(.05)
-check(P.heading == -2, "灌木丛 mirrors 右 into 左")
+check(P.heading == -2, "the turn pickup mirrors 右 into 左")
 P.heading = 0
-P.effectCd = 0
-Game.debugSpawnObstacle("bush", P.x, P.y)
+P.effectCd = 1
+Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 step(.05)
-check(P.heading ~= 0, "从中心被拨到某个非中状态")
+check(P.heading ~= 0, "the pickup turns a centered rider immediately during effect cooldown")
 startFresh()
 Game.debugSpawnObstacle("mushroom", P.x, P.y); step(.05)
 check(P.confuseT > 0, "蘑菇丛 confuses the controls")
@@ -333,6 +332,31 @@ local hpB = P.hp
 Game.debugSpawnObstacle("rock", P.x, P.y + .3)
 steps(2, .05)
 check(P.hp == hpB, "滞空期间无视一切障碍")
+
+io.write("lightning pickups stack with Ornithomimus sprint\n")
+do
+    Game.startRun()
+    local firstBolt
+    for _, item in ipairs(T.items) do
+        if item.type == "lightning" then firstBolt = item end
+    end
+    check(firstBolt and firstBolt.x == P.x and firstBolt.y < Config.spawn.safeStart,
+        "the starting lane offers a lightning pickup before the first obstacle row")
+    startFresh()
+    step(.05, { skill = true })
+    local sprintSpeed = P.speed() / P.cruiseSpeed()
+    P.effectCd = 1
+    local bolt = Game.debugSpawnLightning(P.x, P.y)
+    step(.05)
+    check(bolt.dead and not Host.entity.exists(bolt.id) and P.lightningT == Config.lightning.dur,
+        "an overlapping bolt is consumed immediately even during a skill and effect cooldown")
+    check(math.abs(P.speed() / P.cruiseSpeed() - sprintSpeed * Config.lightning.mul) < .001,
+        "the lightning and the active sprint multiply the current speed")
+    P.lightningT = .01
+    step(.05)
+    check(P.lightningT == 0 and math.abs(P.speed() / P.cruiseSpeed() - sprintSpeed) < .001,
+        "lightning expires independently of the skill sprint")
+end
 
 io.write("tree collision and one-shot obstacle cleanup\n")
 startFresh()
@@ -407,18 +431,20 @@ check(not chargedTree.dead and Host.entity.exists(chargedTree.id),
 P.chargeT = 0
 
 startFresh()
-local bushHit = Game.debugSpawnObstacle("bush", P.x, P.y)
+local turnHit = Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 step(.05)
-check(bushHit.dead and not Host.entity.exists(bushHit.id),
-    "effect obstacles also disappear after contact")
+check(turnHit.type == "turn_pickup" and turnHit.dead and not Host.entity.exists(turnHit.id),
+    "the arrow ring disappears once collected")
 
 io.write("items (1.2.4)\n")
 startFresh()
 P.hp = 1
 T.addFruit("fruit_life", P.x, P.y + 1); step(.05)
 check(P.hp == 2, "生命果实 restores a heart")
-T.addFruit("fruit_life", P.x, P.y + 1); step(.05)
-check(P.hp <= 3, "生命果实 caps at 3")
+for _ = 1, 5 do
+    T.addFruit("fruit_life", P.x, P.y + 1); step(.05)
+end
+check(P.hp == 5, "life fruit fills both empty starting slots and caps at 5")
 startFresh()
 M.current.uses = 0
 T.addFruit("fruit_energy", P.x, P.y + 1); step(.05)
@@ -451,6 +477,14 @@ steps(1, .05)
 step(.05, { mount = true })
 step(.05, { skill = true })
 check(P.flyT > 0, "pteranodon skill: take flight")
+check(math.abs(P.speed() / (P.cruiseSpeed() * P.mountMul) - Config.skills.flySpeedMul) < .001,
+    "flight increases cruise speed for the skill duration")
+do
+    local x, y, frame = P.x, P.y, P.spriteName
+    step(Config.player.animRate, { stop = true })
+    check(P.x == x and P.y == y and P.spriteName ~= frame and P.spriteName:match("^mount_pter_fly"),
+        "holding S keeps the pteranodon in place while its wings flap")
+end
 local hpF = P.hp
 Game.debugSpawnObstacle("rock", P.x, P.y + .2)
 steps(4, .05)
@@ -459,6 +493,7 @@ check(P.spriteName:match("^mount_pter_fly"), "flying pteranodon opens its wings"
 P.flyT = .01
 step(.05)
 check(P.spriteName:match("^mount_pter_run"), "landing restores the folded-wing stride")
+check(math.abs(P.speed() - P.cruiseSpeed() * P.mountMul) < .001, "landing ends the flight boost")
 
 io.write("flying pteranodon crosses the grove field\n")
 startFresh()
@@ -526,34 +561,73 @@ io.write("parasaur chicks as shield (1.2.7)\n")
 startFresh()
 local sleepingPara = Game.debugSpawnMount("para", P.x, P.y + 2.2)
 local artEntities = host._debug.entities()
+local sleepingParaScale = artEntities[sleepingPara.id].scale[1]
 check(artEntities[sleepingPara.id].kind == "mount_para_sleep", "the sleeping parasaur uses its closed-eye sprite")
 steps(1, .05)
 step(.05, { mount = true })
 check(M.current.uses == 2, "parasaur rides with two babies")
 check(P.spriteName:match("^mount_para_run") and artEntities[M.chicks[1]].kind == "enemy_para_baby",
     "the mounted parasaur and its followers use the adult and baby art")
+check(artEntities[M.chicks[1]].scale[1] == Config.dinoScale * 3, "shield chicks are three times larger")
+do
+    local chick = artEntities[M.chicks[1]]
+    local previous = chick.sprite
+    local groundedScale = Config.dinoScale * Config.mount.groundScale
+    check(sleepingParaScale * 142 > groundedScale * 194 and artEntities[P.id].scale[1] == sleepingParaScale,
+        "the sleeping and mounted adults are longer than an Ornithomimus or Deinonychus")
+    step(Config.player.animRate * 1.1, { right = true })
+    local angle = Config.heading.angleDeg[P.heading] * math.pi / 180
+    local behind = (chick.x - P.x) * math.sin(angle) + (chick.y - P.y) * math.cos(angle)
+    check(chick.sprite ~= previous, "a following chick alternates its running frames as it moves")
+    local sibling = artEntities[M.chicks[2]]
+    check(chick.rot[3] == -Config.heading.angleDeg[P.heading] and chick.rot[3] == sibling.rot[3] and
+        math.abs(behind + Config.mount.chickBehind * Config.dinoScale) < .001 and chick.y ~= sibling.y,
+        "both chicks turn with the adult and keep their offsets in its rotated formation")
+    previous = chick.sprite
+    step(.05, { stop = true })
+    check(chick.sprite == previous, "chicks stop stepping while the adult is stopped")
+end
 local hpP = P.hp
 P.invulnT = 0; P.stunned = false
 Game.debugSpawnObstacle("rock", P.x, P.y); step(.05)
 check(M.current.uses == 1, "a hit costs a chick, not a heart")
 check(P.hp == hpP, "the rider keeps their hearts")
 
-io.write("wild parasaur and chasing T-Rex poses\n")
-startFresh()
-artEntities = host._debug.entities()
-local wildBaby = Game.debugSpawnEnemy("para", P.x + 6, P.y + 10)
-local wildAdult = D.enemies[1]
-local chaseRex = Game.debugSpawnEnemy("trex", P.x - 6, P.y - 8)
-step(Config.player.animRate * 1.1, { stop = true })
-check(wildAdult.still and artEntities[wildAdult.id].kind == "mount_para_run0"
-    and artEntities[wildAdult.id].sprite == nil, "the wild adult keeps its first pose while standing")
-check(not wildBaby.fled and artEntities[wildBaby.id].sprite == nil, "the chick holds its first pose before scattering")
-check(artEntities[chaseRex.id].sprite == "enemy_trex_run1", "the chasing T-Rex alternates between its two poses")
-wildBaby.x, wildBaby.y = P.x + 2, P.y + 1
-wildBaby.t = 0
-step(Config.player.animRate * 1.1, { stop = true })
-check(wildBaby.fled and artEntities[wildBaby.id].sprite == "enemy_para_baby_run1",
-    "the chick alternates stride frames once it scatters")
+io.write("wild parasaur family moves and the chicks charge\n")
+do
+    local counts = {}
+    local validFamilies = true
+    for seed = 1, 24 do
+        startFresh()
+        math.randomseed(seed)
+        D.spawnEvent("para", P, P.y + 10)
+        validFamilies = validFamilies and #D.enemies >= 1 and #D.enemies <= 3
+            and D.enemies[1].kind == "para"
+        counts[#D.enemies - 1] = true
+    end
+    check(validFamilies and counts[0] and counts[1] and counts[2],
+        "the event can spawn an adult with zero, one or two chicks")
+    while #D.enemies < 2 do
+        D.clear()
+        D.spawnEvent("para", P, P.y + 10)
+    end
+    local adult, baby = D.enemies[1], D.enemies[2]
+    local entities = host._debug.entities()
+    local startX, velocityX, velocityY = adult.x, adult.vx, adult.vy
+    step(Config.player.animRate * 1.1, { stop = true })
+    check(adult.kind == "para" and adult.x ~= startX and math.abs(adult.vx) < 2.2
+        and entities[adult.id].sprite == "mount_para_run1", "the adult walks sideways more slowly than Ornithomimus")
+    check(entities[adult.id].scale[1] == sleepingParaScale, "the wild adult uses the larger scale")
+    check(not baby.charge and baby.vx == velocityX and baby.vy == velocityY
+        and entities[baby.id].sprite == "enemy_para_baby_run1", "distant chicks match the adult's gait and velocity")
+    check(entities[baby.id].scale[1] == Config.dinoScale * 3, "wild chicks are three times larger")
+    baby.x, baby.y = P.x + 2, P.y + 3
+    step(.05, { stop = true })
+    check(baby.charge and baby.vy == -Config.para.babyChargeSpeed and baby.vy < -3.2 and baby.y < P.y + 3,
+        "a nearby chick charges toward the player longitudinally, faster than a Triceratops")
+    check(not adult.charge and adult.vx == velocityX and adult.vy == velocityY,
+        "the adult keeps walking at the same speed after the chick charges")
+end
 
 io.write("T-Rex hatchling mount poses\n")
 do
@@ -596,8 +670,8 @@ step(.05, { mount = true })
 step(.05, { skill = true })
 check(P.chargeT > 0, "triceratops is charging")
 local hCharge = P.heading
-Game.debugSpawnObstacle("bush", P.x, P.y); step(.05)
-check(P.heading == hCharge, "转向灌木在冲锋期间不生效")
+Game.debugSpawnObstacle("turn_pickup", P.x, P.y); step(.05)
+check(P.heading ~= hCharge, "the arrow ring is collected during a charge")
 Game.debugSpawnObstacle("mushroom", P.x, P.y); step(.05)
 check(P.confuseT == 0, "蘑菇丛在冲锋期间不生效")
 
@@ -607,18 +681,29 @@ for _, species in ipairs({ "trike", "ankylo" }) do
     Game.debugSpawnMount(species, P.x, P.y + 2.2)
     step(.05, { mount = true, stop = true })
     P.invulnT = 0
-    step(.05, { skill = true, stop = true })
+    step(.05, { skill = true, right = true })
+    step(.05)
+    local chargeId = P.chargeId
+    local impact = host._debug.entities()[chargeId]
+    local speedIncrease = P.speed() / (P.cruiseSpeed() * P.mountMul) - 1
+    check(math.abs(speedIncrease - (Config.skills.flySpeedMul - 1) / 2) < .001,
+        species .. " charge adds half the flight speed bonus")
+    check(impact and impact.kind == "charge_impact" and impact.x > P.x and impact.y > P.y
+        and impact.rot[3] == host._debug.entities()[P.id].rot[3],
+        species .. " charge effect follows its head through a turn")
+    step(.05, { up = true, stop = true })
     local attacker = Game.debugSpawnEnemy("dein", P.x, P.y + 5)
     attacker.blocker, attacker.shooter, attacker.shootT = true, false, 0
     steps(22, .05, { stop = true })
-    check(P.chargeT > 0 and P.hp == Config.run.hpMax and not P.stunned,
+    check(P.chargeT > 0 and P.hp == Config.run.hpStart and not P.stunned,
         species .. " blocks a wild Deinonychus volley while charging")
 
     P.chargeT = .01
     attacker.shootT = 0
     steps(22, .05, { stop = true })
-    check(P.chargeT == 0 and P.hp == Config.run.hpMax - 1,
+    check(P.chargeT == 0 and P.hp == Config.run.hpStart - 1,
         species .. " takes projectile damage after the charge ends")
+    check(not P.chargeId and not Host.entity.exists(chargeId), species .. " removes its charge effect when the skill ends")
     P.chargeT = 1
     check(P:hurt(true, "Lethal collision") == "died", species .. " remains vulnerable to lethal hits")
 end
@@ -631,10 +716,65 @@ check(rex and rex.steerT > .8, "保持方向不变：暴龙加速计时累积")
 step(.05, { right = true })
 check(rex and rex.steerT < .2, "换档立刻重置追逐加速")
 
+io.write("adult T-Rex runs off or stops at a blocking obstacle\n")
+do
+    startFresh()
+    local rex = Game.debugSpawnEnemy("trex", P.x + 5)
+    step(Config.player.animRate * 1.1, { stop = true })
+    check(host._debug.entities()[rex.id].sprite == "enemy_trex_run1", "the chasing T-Rex animates its stride")
+    local x, y = rex.x, rex.y
+    rex.life = .01
+    step(.05, { stop = true })
+    check(Host.entity.exists(rex.id) and rex.x == x and rex.y > y, "after pursuit the T-Rex runs straight on")
+    steps(150, .05, { stop = true })
+    check(not Host.entity.exists(rex.id) and rex.y > P.y + Config.spawn.ahead + 16,
+        "the departing T-Rex runs past the forward cull boundary")
+
+    startFresh()
+    rex = Game.debugSpawnEnemy("trex", P.x)
+    local rock = Game.debugSpawnObstacle("rock", rex.x, rex.y + 3)
+    steps(4, .05, { stop = true })
+    check(Host.entity.exists(rex.id) and rex.still, "a rock stops the chasing T-Rex in place")
+    x, y = rex.x, rex.y
+    rock.dead = true
+    rex.life = .01
+    steps(20, .05, { stop = true })
+    check(Host.entity.exists(rex.id) and rex.x == x and rex.y == y, "the stopped T-Rex stays put after the chase would end")
+end
+
+io.write("adult T-Rex chase schedule and scale\n")
+do
+    startFresh()
+    T.nextChase = Config.trex.firstAt
+    P.distance = T.nextChase - 1
+    step(.05, { stop = true })
+    check(#D.enemies == 0, "the first chase waits for its distance threshold")
+    P.distance = T.nextChase
+    step(.05, { stop = true })
+    local adult = D.enemies[1]
+    check(adult and adult.chase and adult.y < P.y and
+        T.nextChase - P.distance >= Config.trex.gapMin and T.nextChase - P.distance <= Config.trex.gapMax,
+        "the first adult chases from behind and schedules another chase at a bounded interval")
+    local scale = host._debug.entities()[adult.id].scale[1]
+    local trikeScale = Config.dinoScale * Config.mount.groundScale
+    check(178 * scale >= 191 * trikeScale and 46 * scale >= 80 * trikeScale,
+        "the adult T-Rex is at least as long and wide as a Triceratops")
+    check(not Game.debugSpawnEnemy("trex", P.x, P.y) and #D.enemies == 1,
+        "the director never starts two adult chases at once")
+end
+
 io.write("pteranodon carpet-bombs the battlefield in waves\n")
 startFresh()
 P.flyT = 100   -- keep the test alive while inspecting the pattern
 local ptero = Game.debugSpawnEnemy("ptero", P.x, P.y + 10)
+check(#ptero.flock == 2 * Config.ptero.flockPairs and #ptero.flock >= 8,
+    "a full formation joins the lead pteranodon")
+do
+    local entities = host._debug.entities()
+    local expected = Config.dinoScale * Config.mount.groundScale * Config.mount.flightScale
+    check(entities[ptero.id].scale[1] == expected and entities[ptero.flock[1].id].scale[1] == expected,
+        "the flock leader and its wingmen match the ridden pteranodon's flight scale")
+end
 local minX, maxX = math.huge, -math.huge
 local minY, maxY = math.huge, -math.huge
 local minAt, maxAt = math.huge, -math.huge
@@ -647,9 +787,15 @@ check(#ptero.bombs >= 40, "poop pattern covers the screen with many drops")
 check(maxX - minX >= 34 and maxY - minY >= 10, "poop pattern spans the full battlefield")
 check(maxAt - minAt >= 2.5, "poops are staggered instead of landing simultaneously")
 local ddCarpet = Game.debugGetDinos()
-steps(4, .05)
+step(.05)
+local warning = host._debug.entities()[ptero.bombs[1].sid]
+steps(3, .05)
 check(#ddCarpet.their > 0 and #ddCarpet.their < #ptero.bombs,
     "only the early waves have landed")
+local firstDrop = host._debug.entities()[ddCarpet.their[1].id]
+check(warning and warning.kind == "poop_shadow" and warning.scale[1] == firstDrop.scale[1] and
+    warning.scale[2] == firstDrop.scale[2] and warning.x == firstDrop.x and warning.y == firstDrop.y,
+    "each small warning shadow uses the same scale and contact point as its drop")
 steps(120, .05)
 local dropped = 0
 for _, spot in ipairs(ptero.bombs) do
@@ -661,6 +807,11 @@ for _, e in ipairs(ddCarpet.enemies) do
     if e == ptero then pteroGone = false end
 end
 check(pteroGone, "pteranodon leaves after its carpet finishes")
+local flockGone = true
+for _, bird in ipairs(ptero.flock) do
+    flockGone = flockGone and not Host.entity.exists(bird.id)
+end
+check(flockGone, "all flock members leave with the lead pteranodon")
 
 io.write("sauropod feet are huge and cover the battlefield\n")
 startFresh()
@@ -705,31 +856,23 @@ io.write("deinonychus: mounted feather fan and hostile volley\n")
 startFresh()
 local dd = Game.debugGetDinos()
 Game.debugSpawnMount("dein", P.x, P.y + 2.2)
-steps(1, .05)
-step(.05, { mount = true })
-check(M.current.key == "dein", "mounting Deinonychus enables the feather passive")
-local sleeping = Game.debugSpawnMount("trike", P.x, P.y + 4.5)
-local function stationaryTarget(y)
-    local enemy = Game.debugSpawnEnemy("dein", P.x, y)
-    enemy.y, enemy.still = y, true
-    enemy.vx, enemy.shooter, enemy.blocker = nil, false, false
-    return enemy
-end
-local target = stationaryTarget(P.y + Config.feather.targetRange + 1)
+step(.05, { mount = true, stop = true })
+check(M.current.key == "dein", "mounting Deinonychus enables feather shots")
+local target = Game.debugSpawnEnemy("dein", P.x, P.y + 6)
+target.y, target.still = P.y + 6, true
+target.vx, target.shooter, target.blocker = nil, false, false
 local arrows0 = P.arrows
 local uses0 = M.current.uses
-step(.05, { stop = true })
-check(not P.tailWhip and #dd.shots == 0, "the passive waits for a nearby awake enemy")
-target.y = P.y + 6
-steps(2, .05, { stop = true })
-check(#dd.shots == 0 and P.spriteName == "mount_dein_fire0", "the tail coils before release")
-steps(3, .05, { stop = true })
-check(#dd.shots == 3 and dd.shots[1].sprite == "feather" and dd.shots[3].sprite == "feather",
-    "a nearby enemy triggers three feather sprites without a shot input")
+steps(65, .05, { stop = true })
+check(not P.tailWhip and #dd.shots == 0, "a nearby enemy does not fire the player's feathers")
+step(.05, { shoot = true, stop = true })
+check(#dd.shots == 3 and dd.shots[1].sprite == "feather_hostile" and
+    dd.shots[2].sprite == "feather_hostile" and dd.shots[3].sprite == "feather_hostile",
+    "J immediately fires three shots with the wild Deinonychus feather sprite")
 check(dd.shots[1].vx < 0 and dd.shots[2].vx == 0 and dd.shots[3].vx > 0,
     "the fan spreads around the heading")
-check(P.arrows == arrows0 and M.current.uses == uses0, "the fan spends neither arrows nor jump charges")
-check(P.spriteName == "mount_dein_fire1" and P.riderSprite == Config.sprites.riderIdle[arrows0],
+check(P.arrows == arrows0 - 1 and M.current.uses == uses0, "the fan spends one arrow charge")
+check(P.spriteName == "mount_dein_fire1" and P.riderSprite == Config.sprites.riderShoot[arrows0 - 1],
     "the tail extends on release while the rider stays seated")
 local feather = dd.shots[2]
 local body = host._debug.entities()[P.id]
@@ -739,19 +882,25 @@ check(math.abs(body.rot[3] - 90) < .001 and
     math.abs(feather.y - feather.vy * .05 - P.y - Config.feather.tailRight * bodyScale) < .001,
     "the centre feather starts at the painted tail tip and flies along its axis")
 steps(6, .05, { stop = true })
-check(target.hp == 0 and sleeping.target.hp == 2, "auto feathers hit enemies and spare sleeping mounts")
+check(target.hp == 0, "the player's feathers hit shootable enemies")
 check(P.spriteName:match("^mount_dein_run"), "the dinosaur resumes its stride after the tail whip")
-local near = stationaryTarget(P.y + 2)
-local remaining = M.current.featherCooldown
-steps(math.floor(remaining / .05) - 1, .05, { stop = true })
-check(not P.tailWhip and near.hp == 1, "the passive cannot start another volley during its cooldown")
-steps(3, .05, { stop = true })
-check(P.tailWhip and M.current.featherCooldown > 2.9, "the passive rearms at about three seconds")
-steps(5, .05, { stop = true })
-check(near.hp == 0, "the centre feather can hit enemies inside the tail's reach")
+local sleeping = Game.debugSpawnMount("trike", P.x, P.y + 1.15)
 step(.05, { shoot = true, stop = true })
-check(dd.shots[#dd.shots].sprite == Config.sprites.arrow and P.arrows == arrows0 - 1,
-    "the shoot button still uses one ordinary arrow on Deinonychus")
+check(sleeping.target.hp == 1, "manual feathers can hit a sleeping mount inside the tail's reach")
+local shotsBefore = #dd.shots
+step(.05, { shoot = true, stop = true })
+check(P.arrows == 0 and #dd.shots > shotsBefore, "another shot can fire during tail recovery")
+local lastWhip = P.tailWhip
+step(.05, { shoot = true, stop = true })
+check(P.arrows == 0 and P.tailWhip == lastWhip, "an empty quiver does not restart the tail whip")
+
+step(.05, { skill = true, stop = true })
+steps(6, .05, { stop = true })
+check(P.airborneT > 0 and P.spriteName:match("^mount_dein_jump"),
+    "the dinosaur spreads its wings while jumping")
+P.airborneT = .01
+step(.05, { stop = true })
+check(P.spriteName:match("^mount_dein_run"), "landing restores the running pose")
 
 startFresh()
 dd = Game.debugGetDinos()
@@ -761,7 +910,7 @@ step(.05)
 check(#dd.their == 0 and wildDein.pose == "mount_dein_fire0", "the wild dinosaur winds up")
 steps(3, .05)
 check(#dd.their == 3 and dd.their[2].sprite == "feather_hostile" and dd.their[2].vy < 0,
-    "the wild dinosaur aims three contrasting feathers at the player")
+    "the wild dinosaur aims its three feathers at the player")
 local enemyRot = host._debug.entities()[wildDein.id].rot[3] * math.pi / 180
 check(wildDein.pose == "mount_dein_fire1" and
     math.abs(dd.their[2].vx / Config.feather.enemySpeed - math.cos(enemyRot)) < .001 and
@@ -1186,7 +1335,7 @@ Lc.enabled = true
 step(.05)
 check(host._debug.lights().n >= 1, "re-enabling restores the light sources")
 
-io.write("atmosphere: halos, vignette, contact shadow (docs/lighting-plan.md 第 3 步)\n")
+io.write("atmosphere: halos and vignette\n")
 startFresh()
 step(.05)
 local tintNow = host._debug.light()
@@ -1201,17 +1350,11 @@ check(host._debug.light().vignette == 0, "light.enabled=false turns the vignette
 Lc.enabled = true
 step(.05)
 
-local ox, oy = Light.shadowOffset()
-local sd = Lc.sunDir
-local slen = math.sqrt(sd[1] * sd[1] + sd[2] * sd[2])
-check(math.abs(math.sqrt(ox * ox + oy * oy) - Lc.shadowOffset) < 1e-9, "shadow offset length equals config shadowOffset")
-check(math.abs(ox - sd[1] / slen * Lc.shadowOffset) < 1e-9 and math.abs(oy - sd[2] / slen * Lc.shadowOffset) < 1e-9,
-    "shadow offset follows the normalised sunDir")
-
-local shadow = host._debug.entities()[P.shadowId]
-check(shadow ~= nil, "the player has a contact shadow entity")
-check(shadow and math.abs(shadow.x - (P.x + ox)) < 1e-6 and math.abs(shadow.y - (P.y + .04 + oy)) < 1e-6,
-    "the player shadow sits at the feet plus the sun offset")
+local hasContactShadow = false
+for _, entity in pairs(host._debug.entities()) do
+    if entity.kind == "shadow" then hasContactShadow = true end
+end
+check(not hasContactShadow, "the player no longer spawns a circular contact shadow")
 
 io.write("\n" .. (failures == 0 and "ALL DINO TESTS PASSED" or (failures .. " TEST(S) FAILED")) .. "\n")
 os.exit(failures == 0 and 0 or 1)

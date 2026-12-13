@@ -94,8 +94,7 @@ def paintwork_row(y, landmarks):
     return landmarks[-1][1]
 
 
-def paint_pose(source, crop, size, art, landmarks, mirror_tail=False, folded_wings=False,
-               sleeping=False):
+def paint_pose(source, crop, size, art, landmarks, mirror_tail=False, sleeping=False):
     frame = source.crop(crop).resize(size, Image.Resampling.BOX)
     source_rows = frame.load()
     paint_rows = art.load()
@@ -104,9 +103,6 @@ def paint_pose(source, crop, size, art, landmarks, mirror_tail=False, folded_win
         source_y = crop[1] + (y + .5) * (crop[3] - crop[1]) / frame.height
         ref_y = paintwork_row(source_y, landmarks)
         painted = [x for x in range(art.width) if paint_rows[x, ref_y][3] >= 128]
-        if folded_wings and 370 <= ref_y <= 650:
-            # Only the body and inner membranes are visible in the walking pose.
-            painted = [x for x in painted if abs(x - art.width / 2) < 120]
         for x in range(frame.width):
             r, g, b, a = source_rows[x, y]
             if a < 128:
@@ -120,7 +116,7 @@ def paint_pose(source, crop, size, art, landmarks, mirror_tail=False, folded_win
                 weight = .76 if pa >= 128 else 0
                 if sleeping and source_y < 1000 and (min(r, g, b) > 215 or
                                                      (pr - pb > 50 and pg > 100)):
-                    r, g, b = (62, 70, 83) if source_y < 955 else (99, 78, 51)
+                    r, g, b = (62, 70, 83)
                     weight = 0
                 source_rows[x, y] = (*map(round, (r + (pr - r) * weight,
                                                   g + (pg - g) * weight,
@@ -130,22 +126,70 @@ def paint_pose(source, crop, size, art, landmarks, mirror_tail=False, folded_win
     return frame
 
 
+def blue_plumage(frame, palette):
+    pixels = frame.load()
+    for y in range(frame.height):
+        for x in range(frame.width):
+            r, g, b, alpha = pixels[x, y]
+            value = round(.21 * r + .72 * g + .07 * b)
+            if not alpha or value < 36 or (r > g * 1.15 and b < g * .65):
+                continue  # Preserve the outline, amber eyes and claws.
+            pixels[x, y] = (*palette[value], alpha)
+    return frame
+
+
+def blue_palette(reference):
+    # Match the blue paintover across all poses without changing registration.
+    stops = [(35, (11, 22, 53)), (95, reference.getpixel((397, 730))[:3]),
+             (165, reference.getpixel((500, 140))[:3]),
+             (218, reference.getpixel((466, 485))[:3]),
+             (255, reference.getpixel((227, 416))[:3])]
+    palette = [(11, 22, 53)] * stops[0][0]
+    for (lo, dark), (hi, light) in zip(stops, stops[1:]):
+        for value in range(lo, hi):
+            t = (value - lo) / (hi - lo)
+            palette.append(tuple(round(a + t * (b - a)) for a, b in zip(dark, light)))
+    palette.append(stops[-1][1])
+    return palette
+
+
+def flat_pter_pose(source, crop, size, membrane, sleeping=False):
+    frame = source.crop(crop).resize(size, Image.Resampling.BOX)
+    pixels = frame.load()
+    for y in range(frame.height):
+        for x in range(frame.width):
+            r, g, b, alpha = pixels[x, y]
+            if alpha < 128:
+                pixels[x, y] = (0, 0, 0, 0)
+            elif sleeping and y < 32 and min(r, g, b) > 175:
+                pixels[x, y] = (101, 62, 16, 255)
+            elif y >= 14 and 60 < r and g < 190 and .22 * r <= b <= .40 * r:
+                # Merge the source's light and brown membrane fills. The
+                # brown body, beak and thin outline retain their own colors.
+                pixels[x, y] = (*membrane, 255)
+            else:
+                pixels[x, y] = (r, g, b, 255)
+    return frame
+
+
 def export_dein_and_pter():
     with Image.open(SOURCES / 'dein-pter-paintover.png') as sheet:
         dein = sheet.crop((265, 0, 632, sheet.height)).convert('RGBA')
-        pter = sheet.crop((762, 0, 1457, sheet.height)).convert('RGBA')
+    with Image.open(SOURCES / 'dein-blue-palette.png') as reference:
+        palette = blue_palette(reference)
+    with Image.open(SOURCES / 'pter-flat-membranes.png') as reference:
+        membrane = reference.getpixel((400, 420))[:3]
     dein_crop, dein_size = (490, 784, 1110, 2434), (73, 194)
     dein_rows = ((794, 31), (908, 107), (1080, 217), (1180, 270), (1275, 319),
                  (1460, 396), (1600, 480), (1760, 560), (1880, 630), (2421, 930))
-    for index in range(2):
-        name = f'run{index}'
+    for index, name in enumerate(('run0', 'run1', 'jump0', 'jump1')):
         with Image.open(SOURCES / f'chilong{index + 1}.png') as original:
             source = original.convert('RGBA')
             frame = paint_pose(source, dein_crop, dein_size, dein, dein_rows, index % 2 == 1)
-            frame.save(OUTPUT / f'mount_dein_{name}.png')
+            blue_plumage(frame, palette).save(OUTPUT / f'mount_dein_{name}.png')
             if index == 0:
                 frame = paint_pose(source, dein_crop, dein_size, dein, dein_rows, sleeping=True)
-                frame.save(OUTPUT / 'mount_dein_sleep.png')
+                blue_plumage(frame, palette).save(OUTPUT / 'mount_dein_sleep.png')
 
     # Register both overhead bodies to the running pose. The release tip is
     # 116 px right and 16 px above the Unity pivot, pointing along local +X.
@@ -156,26 +200,20 @@ def export_dein_and_pter():
             frame = cell.crop((center - 610, 23, center + 610, 993)).resize(
                 (244, 194), Image.Resampling.BOX)
             frame.putalpha(frame.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
-            frame.save(OUTPUT / f'mount_dein_fire{index}.png')
+            blue_plumage(frame, palette).save(OUTPUT / f'mount_dein_fire{index}.png')
 
     flight = (72, 780, 1528, 1580), (248, 136)
     ground = (550, 845, 1050, 1645), (85, 136)
-    flight_rows = (
-        ((792, 192), (945, 320), (1050, 378), (1230, 541), (1322, 646), (1557, 710)),
-        ((792, 192), (945, 326), (991, 378), (1085, 480), (1190, 640), (1577, 710)),
-    )
-    ground_rows = ((858, 192), (995, 325), (1110, 380), (1280, 501), (1410, 625), (1535, 710))
     for index in range(4):
         flying = index < 2
         name = f'fly{index}' if flying else f'run{index - 2}'
         crop, size = flight if flying else ground
-        rows = flight_rows[index] if flying else ground_rows
         with Image.open(SOURCES / f'yilong{index + 1}.png') as original:
             source = original.convert('RGBA')
-            frame = paint_pose(source, crop, size, pter, rows, folded_wings=not flying)
+            frame = flat_pter_pose(source, crop, size, membrane)
             frame.save(OUTPUT / f'mount_pter_{name}.png')
             if index == 2:
-                frame = paint_pose(source, crop, size, pter, rows, folded_wings=True, sleeping=True)
+                frame = flat_pter_pose(source, crop, size, membrane, sleeping=True)
                 frame.save(OUTPUT / 'mount_pter_sleep.png')
 
 

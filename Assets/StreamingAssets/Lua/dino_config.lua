@@ -29,13 +29,14 @@ C.heading = {
     angleDeg = { [-2] = -48, [-1] = -20, [0] = 0, [1] = 20, [2] = 48 },
 }
 
--- 1.2.2 run / life: auto-forward cruise, 3 hearts, invuln after a hit.
+-- 1.2.2 run / life: auto-forward cruise, invuln after a hit.
 C.run = {
     speed0     = 6.0,   -- base cruise speed (units/s)
     rampDist   = 320,   -- +rampStep every N metres ...
     rampStep   = .09,   -- ... until rampMax
     rampMax    = 1.55,
-    hpMax      = 3,
+    hpStart    = 3,
+    hpMax      = 5,
     invuln     = .9,    -- minimum invulnerability after losing a heart
     postHit    = 1.0,   -- 1113 反馈：碰撞判定结束后追加的无敌缓冲
     blinkRate  = .09,   -- sprite flicker period while invulnerable
@@ -55,7 +56,6 @@ C.arrow = {
 }
 
 C.feather = {
-    cooldown = 3, targetRange = 7,
     windup = .16, hold = .10, recovery = .14,
     tailRight = 116 / 64, tailUp = 16 / 64, -- release tip relative to the sprite pivot
     spreadDeg = 16,
@@ -68,12 +68,26 @@ C.feather = {
 -- 1.2.5 obstacle effect durations / multipliers (all "你来定" values).
 C.effects = {
     slowDur   = 2.0,  slowMul  = .55,   -- 草丛 / 脚印坑
-    boostDur  = 1.5,  boostMul = 1.75,  -- 泥潭：脚下打滑猛然加速
     confuseDur = 2.5,                   -- 蘑菇丛：A/D 对调
     jumpDur   = .8,                     -- 弹簧草：滞空时间（期间无视一切障碍）
     jumpPush  = 1.45,                   -- 跳板滞空期间的前进 burst 倍率
     reuseCd   = .9,                     -- 同一次效果不重复触发的冷却
 }
+
+C.lightning = { radius = .85, dur = 1.9, mul = 1.75 }
+
+C.skills = { flySpeedMul = C.effects.jumpPush }
+C.skills.chargeSpeedMul = 1 + (C.skills.flySpeedMul - 1) * .5
+
+C.para = {
+    strafeMul = .32,
+    babyScale = 3,
+    babyTriggerRadius = 5,
+    babyChargeSpeed = 7,
+}
+
+-- Distance between adult chases and speed relative to normal cruise.
+C.trex = { firstAt = 85, gapMin = 105, gapMax = 145, speedMin = .86, speedMax = 1.36, visualScale = 1.90 }
 
 -- 拉屎翼龙：覆盖整个可视战场，但按行列错峰落下，不瞬间铺满。
 C.ptero = {
@@ -86,7 +100,11 @@ C.ptero = {
     rowStagger = .85,
     shadowLead = .55,
     speed = 8,
-    radius = .9,
+    flockPairs = 4,
+    flockBack = 2.5,
+    flockSide = 2.55,
+    dropScale = 1.45,
+    radius = .45,
     poopLife = 2.6,
 }
 
@@ -133,7 +151,6 @@ C.light = {
     sunDir = { -.84, -.54 },   -- 阴影投向的方向（会自动归一化）
     clouds = { windX = .80, windY = .28, tileSize = 86, shafts = .085 },
     castLength = .94,       -- projected length per unit of canopy height
-    shadowOffset = .35,      -- 偏移量（世界单位）
     timeZones = {
         dawn  = { sun = .82, tint = { 1.00, .86, .72 }, lift = { .10, .08, .14 }, bg = { .16, .14, .18 } },
         day   = { sun = 1, tint = { 1, 1, 1 },        lift = { 0, 0, 0 },       bg = { .09, .15, .08 } },
@@ -203,6 +220,7 @@ C.spawn = {
     fruitChance = .20,     -- an egg row becomes a guarded fruit instead
                            -- （障碍行本身已减半，这里保持原值=总体减半）
     sleepChance = .34,     -- 换乘点（同上：随障碍行减半）
+    lightningChance = .18, -- chance per obstacle slot to place a lightning pickup
     enemyChance = .225,    -- per obstacle row, chance of also spawning an enemy event
     brakeEventGap = { 7, 12 },  -- 刹车停住时，干扰龙仍会隔这段时间来找你
 }
@@ -230,7 +248,11 @@ C.groveField = {
 -- 进入 range 即出绳索提示，按 K 就能换（不看朝向）。
 C.mount = {
     groundScale = 1.08,
+    flightScale = 1.4,
     referenceHeight = 4.5,  -- world height at which the ring uses the base range
+    paraAdultScale = 1.55,
+    chickSide = 1.10,
+    chickBehind = .75,
     range = 5.5,        -- 1113 反馈：判断距离再放大，且有绳索实体特效提示
 }
 
@@ -251,7 +273,6 @@ C.rider = {
 }
 
 C.sprites = {
-    shadow = "shadow",
     riderIdle = { [0] = "rider_idle_0", "rider_idle_1", "rider_idle_2", "rider" },
     riderShoot = { [0] = "rider_shoot_0", "rider_shoot_1", "rider_shoot_2", "rider_shoot_3" },
     arrow = "arrow",

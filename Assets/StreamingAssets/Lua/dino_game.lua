@@ -279,6 +279,10 @@ function Game.debugSpawnEgg(x, y)
     return T.addEgg(x or P.x, y or (P.y + 1))
 end
 
+function Game.debugSpawnLightning(x, y)
+    return T.addLightning(x or P.x, y or (P.y + 1))
+end
+
 function Game.debugSpawnMount(key, x, y)
     return T.addSleepDino(key or "trike", x or (P.x + 1), y or (P.y + 1))
 end
@@ -290,9 +294,10 @@ function Game.debugSpawnTerrain(kind, x, y, w, h)
 end
 
 function Game.debugSpawnEnemy(kind, x, y)
+    local previous = #Dino.enemies
     Dino.spawnEvent(kind, P, y or (P.y + 1))
     -- for tests: reposition the last spawned event exactly where asked
-    local last = Dino.enemies[#Dino.enemies]
+    local last = #Dino.enemies > previous and Dino.enemies[#Dino.enemies] or nil
     if last and x then last.x = x end
     return last
 end
@@ -307,6 +312,7 @@ function Game.debugClearTrack()
     T.nextObstacle = 1e9
     T.nextEgg = 1e9
     T.nextEnemy = 1e9
+    T.nextChase = 1e9
 end
 
 -- Re-arm the spawn director after debugClearTrack, so a test run can watch
@@ -320,6 +326,7 @@ function Game.debugEnableSpawning(what)
     end
     if what == "all" or what == "enemies" then
         T.nextEnemy = P.y + Config.spawn.safeStart + 14
+        T.nextChase = P.distance + Config.trex.firstAt
     end
 end
 

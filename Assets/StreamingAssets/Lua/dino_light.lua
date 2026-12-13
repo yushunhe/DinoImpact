@@ -146,16 +146,6 @@ function L.pickLights(sources, maxN, range)
     return out
 end
 
--- 接触阴影的偏移（第 3 步）：sunDir 归一化后乘以 shadowOffset。
--- 玩家阴影的位置由 dino_player 加上这个偏移。
-function L.shadowOffset()
-    local d = Config.light.sunDir
-    local len = math.sqrt(d[1] * d[1] + d[2] * d[2])
-    if len == 0 then return 0, 0 end
-    local k = Config.light.shadowOffset / len
-    return d[1] * k, d[2] * k
-end
-
 -- 每帧调用：推进过渡 + 挑选光源 + 下发到宿主。
 -- sources 为 nil（比如菜单里）时不下发任何光源。宿主缺接口时静默跳过。
 function L.tick(dt, sources)

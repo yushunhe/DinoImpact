@@ -1,10 +1,11 @@
 -- DINO IMPACT - static entity tables from the design doc (1.2.4 ~ 1.2.7).
 -- Behaviour parameters live here, timing/tuning lives in dino_config.lua.
+local Config = require("dino_config")
 local D = {}
 
 -- ---------------------------------------------------------------- obstacles
 -- class: block   阻拦型（撞掉 1 心）
---        slow / boost / turn / confuse / jump  效果型（1.2.5 (2)~(6)）
+--        slow / confuse / jump  效果型（1.2.5 (2)~(6)）
 -- low:  "矮，可被跳过" — only meaningful while airborne (jump pad / skills),
 --       which ignores everything anyway; kept for future jump input.
 
@@ -19,8 +20,6 @@ D.obstacles = {
     tree        = { sprite = "tree",        radius = 1.4, class = "block", low = false },
     grass_tuft  = { sprite = "grass_tuft",  radius = 1.5, class = "slow",  low = true  },
     footprint   = { sprite = "footprint",   radius = 1.6, class = "slow",  low = true  },
-    mud         = { sprite = "mud",         radius = 1.7, class = "boost", low = true  },
-    bush        = { sprite = "bush",        radius = 1.5, class = "turn",  low = true  },
     mushroom    = { sprite = "mushroom",    radius = 1.5, class = "confuse", low = true },
     spring      = { sprite = "spring",      radius = 1.3, class = "jump",  low = true  },
 }
@@ -28,8 +27,8 @@ D.obstacles = {
 -- weighted pick for ordinary obstacle rows (1.2.5)
 D.obstacleWeights = {
     { "rock_small", 20 }, { "rock", 12 }, { "log_h", 10 }, { "log_v", 19 },
-    { "grass_tuft", 12 }, { "footprint", 8 }, { "mud", 8 },
-    { "bush", 12 }, { "mushroom", 7 }, { "spring", 6 },
+    { "grass_tuft", 12 }, { "footprint", 8 },
+    { "turn_pickup", 12 }, { "mushroom", 7 }, { "spring", 6 },
 }
 
 -- ---------------------------------------------------------------- items
@@ -37,6 +36,8 @@ D.items = {
     egg           = { sprite = "egg",           radius = .55 },
     fruit_energy  = { sprite = "fruit_energy",  radius = .6 },
     fruit_life    = { sprite = "fruit_life",    radius = .6 },
+    lightning     = { sprite = "lightning",     radius = Config.lightning.radius },
+    turn_pickup   = { sprite = "turn_pickup",   radius = 1.0 },
 }
 
 -- ---------------------------------------------------------------- enemies
@@ -64,15 +65,16 @@ D.enemies = {
     },
     trex = {
         label = "T-REX", sprite = trexChase[1], run = trexChase, radius = 1.3, def = 0,
+        visualScale = Config.trex.visualScale,
         contact = "lethal",
-        dwell = 12,        -- gives up after this many seconds
+        dwell = 12,        -- runs straight ahead after this many seconds
         rampTime = 5.5,    -- 1113 反馈：加速过程拉长，配合大视野给反应时间
     },
     para = {
-        label = "PARASAUROLOPHUS", sprite = paraRun[1], radius = 1.1, def = 2,
+        label = "PARASAUROLOPHUS", sprite = paraRun[1], run = paraRun, radius = 1.1, def = 2,
+        visualScale = Config.mount.paraAdultScale * Config.mount.groundScale,
         contact = "hit",
-        babies = { sprite = paraBabyRun[1], run = paraBabyRun, radius = .5, def = 1 },
-        scatterR = 3.4,    -- 1113 反馈：更近才炸开，四散感更强
+        babies = { sprite = paraBabyRun[1], run = paraBabyRun, radius = .65, def = 1 },
     },
     ankylo = {
         label = "ANKYLOSAURUS", sprite = ankyloRun[1], run = ankyloRun, radius = .85, def = 3,
@@ -99,7 +101,7 @@ D.enemies = {
 -- one spawn entry per weighted enemy event (1.2.6)
 D.enemyWeights = {
     { "comps", 24 }, { "trike", 20 }, { "dein", 16 }, { "ankylo", 12 },
-    { "para", 16 }, { "trex", 8 }, { "sauropod", 6 }, { "ptero", 8 },
+    { "para", 16 }, { "sauropod", 6 }, { "ptero", 8 },
 }
 
 -- ---------------------------------------------------------------- mounts
@@ -118,6 +120,7 @@ D.mounts = {
         label = "TRICERATOPS", speedMul = .92, uses = 1, def = 2,
         riderSeat = .30, artistPose = true,
         active = "charge", passive = nil,
+        chargeHead = 1.55,
         run = trikeRun,
         idle = "mount_trike_run0", sleep = "mount_trike_sleep",
         chargeDur = 3.5,                    -- 1113：持续加长
@@ -126,6 +129,7 @@ D.mounts = {
         label = "ANKYLOSAURUS", speedMul = .88, uses = 1, def = 3,
         riderSeat = .59, artistPose = true,
         active = "charge", passive = nil,
+        chargeHead = 1.38,
         run = ankyloRun,
         idle = "mount_ankylo_run0", sleep = "mount_ankylo_sleep",
         chargeDur = 3.5,                    -- 1113：持续加长
@@ -141,14 +145,15 @@ D.mounts = {
     dein = {
         label = "DEINONYCHUS", speedMul = 1.08, uses = 5, def = 1,
         riderSeat = .70, artistPose = true,
-        active = "jump", passive = "feather",
+        active = "jump", featherShot = true,
         run = deinRun, fire = deinFire,
+        jump = { "mount_dein_jump0", "mount_dein_jump1" },
         idle = "mount_dein_run0", sleep = "mount_dein_sleep",
         jumpDur = .7,
     },
     para = {
         label = "PARASAUROLOPHUS", speedMul = .95, uses = 2, def = 2,
-        riderSeat = .40, artistPose = true,
+        riderSeat = .40, artistPose = true, visualScale = Config.mount.paraAdultScale,
         active = nil, passive = "shield",
         run = paraRun,
         idle = paraRun[1], sleep = "mount_para_sleep",
@@ -163,6 +168,7 @@ D.mounts = {
     },
 }
 
-D.mountOrder = { "comps", "trike", "ankylo", "trex", "dein", "para", "pter" }
+D.mountWeights = { { "comps", 3 }, { "trike", 1 }, { "ankylo", 1 }, { "trex", 1 },
+                   { "dein", 1 }, { "para", 1 }, { "pter", 1 } }
 
 return D

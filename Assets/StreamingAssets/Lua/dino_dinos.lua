@@ -10,6 +10,7 @@ local U = require("util")
 local fx = require("fx")
 
 local E = Config.effects
+local FLOCK_ORDER = 300
 
 local Dino = {
     enemies = {},     -- nuisance dinos
@@ -30,7 +31,9 @@ local function add(list, kind, x, y, radius, data)
         local species = Data.enemies[kind]
         d.run = d.run or (species and species.run)
         local mountArt = d.run and d.run[1]:match("^mount_")
-        local scale = Config.dinoScale * (mountArt and Config.mount.groundScale or 1)
+        local visualScale = d.visualScale or (species and species.visualScale)
+            or (mountArt and Config.mount.groundScale or 1)
+        local scale = Config.dinoScale * visualScale
         Host.entity.setScale(d.id, scale, scale, 1)
         if d.run then
             d.rotZ = d.rotZ or -math.deg(U.atan2(d.vx or 0, d.vy or 0))
@@ -42,9 +45,9 @@ local function add(list, kind, x, y, radius, data)
     return d
 end
 
-local function moveEnt(it)
+local function moveEnt(it, z)
     if it.id and Host.entity.exists(it.id) then
-        Host.entity.setPos(it.id, it.x, it.y, 0)
+        Host.entity.setPos(it.id, it.x, it.y, z or 0)
     end
 end
 
@@ -54,6 +57,9 @@ local function removeAt(list, i)
     if it.sleepMount and it.item then it.item.dead = true end
     if it.id and Host.entity.exists(it.id) then Host.entity.kill(it.id) end
     if it.shadowId and Host.entity.exists(it.shadowId) then Host.entity.kill(it.shadowId) end
+    if it.flock then
+        for _, bird in ipairs(it.flock) do Host.entity.kill(bird.id) end
+    end
     if it.bombs then
         for i = 1, #it.bombs do
             local spot = it.bombs[i]
@@ -111,7 +117,7 @@ local function blockingAt(T, x, y)
     for i = 1, #items do
         local it = items[i]
         if not it.dead and it.class == "block" then
-            local dx, dy = it.x - x, it.y - y
+            local dx, dy = it.x - x, (it.hitY or it.y) - y
             if dx * dx + dy * dy < (it.radius + 1) * (it.radius + 1) then
                 return true, it
             end
@@ -123,6 +129,11 @@ end
 -- ------------------------------------------------------------------ spawns
 -- pattern briefs from 1.2.6 — spawnEvent(kind, P, y) puts one happening
 -- about `y` metres ahead.
+local function strafeVelocity(side, scale)
+    return -side * (U.chance(.5) and 2.2 or 4) * scale,
+        (U.chance(.4) and -1.2 or 0) * scale
+end
+
 function Dino.spawnEvent(kind, P, y)
     local def = Data.enemies[kind]
     if not def then return end
@@ -133,10 +144,10 @@ function Dino.spawnEvent(kind, P, y)
         if U.chance(.5) then
             -- 闲逛的：单只横向(或斜向)溜达
             local side = U.chance(.5) and 1 or -1
+            local vx, vy = strafeVelocity(side, 1)
             add(Dino.enemies, kind, cx + side * 10, y, def.radius, {
                 sprite = def.sprite, def = def.def, hp = def.def,
-                vx = -side * (r() < .5 and 2.2 or 4),
-                vy = U.chance(.4) and -1.2 or 0,
+                vx = vx, vy = vy,
             })
         else
             -- 连绵一排（1113：排面要够宽、间距别太密，逼玩家射开缺口穿过）
@@ -178,31 +189,32 @@ function Dino.spawnEvent(kind, P, y)
 
     elseif kind == "trex" then
         -- 追逐的暴龙：从身后出现；玩家保持方向不变才会越追越快（1.2.6）
-        add(Dino.enemies, kind, P.x, P.y - 8, def.radius, {
+        for _, enemy in ipairs(Dino.enemies) do
+            if enemy.chase then return end
+        end
+        local rex = add(Dino.enemies, kind, P.x, P.y - 8, def.radius, {
             sprite = def.sprite, def = 0, chase = true,
             life = def.dwell, vx = 0,
             steerT = 0, lastH = P.heading,
-            scale = 1.6,
         })
         fx.shake(.15, .3)
+        return rex
 
     elseif kind == "para" then
-        -- 带崽的鸭嘴龙（1113：把"杵着+炸窝"做出来）：成体居中，
-        -- 1~3 个幼体围在成体身边，进圈才突然四散
-        local x0 = P:futureX(y) + (r() * 2 - 1) * 3
-        for i = 1, 2 do
-            add(Dino.enemies, kind, x0 + (i - 1) * 2.0 - 1.0, y, def.radius, {
-                sprite = def.sprite, def = def.def, hp = def.def, still = true,
-            })
-        end
+        local side = U.chance(.5) and 1 or -1
+        local vx, vy = strafeVelocity(side, Config.para.strafeMul)
+        local x0 = P:futureX(y) + side * 3.5
+        add(Dino.enemies, kind, x0, y, def.radius, {
+            sprite = def.sprite, def = def.def, hp = def.def, vx = vx, vy = vy,
+        })
         local bd = def.babies
-        local nb = 1 + math.floor(r() * 3)
+        local nb = r(0, 2)
+        local flank = U.chance(.5) and 1 or -1
         for i = 1, nb do
-            local ang = (i / nb) * U.tau + r() * .6
             add(Dino.enemies, kind .. "_baby",
-                x0 + math.cos(ang) * 1.7, y + math.sin(ang) * 1.5, bd.radius, {
+                x0 + side * .9, y + flank * (i == 1 and 2 or -2), bd.radius, {
                 sprite = bd.sprite, run = bd.run, def = bd.def, hp = bd.def, baby = true,
-                cx = x0, cy = y,
+                visualScale = Config.para.babyScale, vx = vx, vy = vy,
             })
         end
 
@@ -261,10 +273,21 @@ function Dino.spawnEvent(kind, P, y)
                 lastAt = math.max(lastAt, at)
             end
         end
-        add(Dino.enemies, kind, P.x - 20, P.y + 9, def.radius, {
-            sprite = def.sprite, ptero = true, bombs = bombs, dropClock = 0,
+        local leader = add(Dino.enemies, kind, P.x - 13, P.y + 9, def.radius, {
+            sprite = def.sprite, ptero = true, flock = {}, bombs = bombs, dropClock = 0,
             finishedAt = lastAt + 1.5, speed = c.speed, rotZ = -90,
         })
+        local flightScale = Config.dinoScale * Config.mount.groundScale * Config.mount.flightScale
+        Host.entity.setScale(leader.id, flightScale, flightScale, 1)
+        for rank = 1, c.flockPairs do
+            for side = -1, 1, 2 do
+                local dx, dy = -rank * c.flockBack, side * rank * c.flockSide
+                local id = Host.entity.new(def.sprite, leader.x + dx, leader.y + dy, -.6)
+                Host.entity.setScale(id, flightScale, flightScale, 1)
+                Host.entity.setRot(id, 0, 0, -90)
+                leader.flock[#leader.flock + 1] = { id = id, dx = dx, dy = dy, pose = def.sprite }
+            end
+        end
         fx.shake(.25, .6)
     end
 end
@@ -289,7 +312,7 @@ local function spawnFeatherFan(x, y, heading, hostile, actorX, actorY)
     for i = -1, 1 do
         local angle = heading + i * spread
         add(shots, "feather", x, y, radius, {
-            sprite = hostile and "feather_hostile" or "feather",
+            sprite = "feather_hostile",
             vx = math.sin(angle) * speed, vy = math.cos(angle) * speed,
             rotZ = -angle * U.deg, life = f.enemyLife,
             -- The centre feather can hit a nearby enemy crossed by the tail.
@@ -298,19 +321,8 @@ local function spawnFeatherFan(x, y, heading, hostile, actorX, actorY)
     end
 end
 
-function Dino.findFeatherTarget(x, y, range)
-    local target, nearest = nil, range * range
-    for _, enemy in ipairs(Dino.enemies) do
-        if not enemy.sleepMount and (enemy.hp or 0) > 0 then
-            local distance = U.dist2(x, y, enemy.x, enemy.y)
-            if distance <= nearest then target, nearest = enemy, distance end
-        end
-    end
-    return target
-end
-
-function Dino.startTailWhip(actor, heading, restRot, target)
-    actor.tailWhip = { time = 0, heading = heading, restRot = restRot, target = target }
+function Dino.startTailWhip(actor, heading, restRot, elapsed)
+    actor.tailWhip = { time = elapsed or 0, heading = heading, restRot = restRot }
 end
 
 local function turnTowards(from, to, t)
@@ -322,10 +334,6 @@ function Dino.stepTailWhip(actor, dt, x, y, scale, restRot, hostile)
     if not whip then return restRot end
     local f = Config.feather
     whip.time = whip.time + dt
-    local target = whip.target
-    if not whip.released and target and target.hp > 0 then
-        whip.heading = U.atan2(target.x - x, target.y - y)
-    end
     local releaseRot = 90 - whip.heading * U.deg
     if whip.time < f.windup then
         return turnTowards(whip.restRot, releaseRot, whip.time / f.windup), 1
@@ -368,7 +376,6 @@ end
 local function playerShotHits(shot, enemy, fromX, fromY)
     if (enemy.def or 0) <= 0 then return false end
     if shot.kind ~= "feather" then return overlaps(shot, enemy) end
-    if enemy.sleepMount then return false end
 
     local dx, dy = shot.x - fromX, shot.y - fromY
     local length2 = dx * dx + dy * dy
@@ -392,7 +399,6 @@ end
 -- ------------------------------------------------------------------ update
 function Dino.update(dt, P, T)
     local cull = P.y - Config.world.cullBack
-    local speed = P.speed()
 
     -- player projectiles ----------------------------------------------
     local i = 1
@@ -427,6 +433,14 @@ function Dino.update(dt, P, T)
         e.t = e.t + dt
         local gone = e.y < cull or e.y > P.y + Config.spawn.ahead + 16
             or math.abs(e.x - P.x) > Config.world.cullX
+
+        if e.baby and not e.charge and P.alive
+            and U.dist2(e.x, e.y, P.x, P.y) < Config.para.babyTriggerRadius ^ 2 then
+            e.charge = true
+            e.vx = 0
+            e.vy = P.y > e.y and Config.para.babyChargeSpeed or -Config.para.babyChargeSpeed
+            Host.entity.setRot(e.id, 0, 0, e.vy > 0 and 0 or 180)
+        end
 
         if e.walk then
             -- 蜥脚类横穿；脚落在玩家预测路线上（刹车停住也照样被瞄准）
@@ -476,20 +490,26 @@ function Dino.update(dt, P, T)
             gone = gone or math.abs(e.x - P.x) > 20
 
         elseif e.ptero then
-            -- 翼影掠过；落点全部预先排程，但影子/粪便逐批出现。
+            -- The flock shares one staggered schedule of warning shadows and drops.
             local c = Config.ptero
             e.x = e.x + e.speed * dt
             e.y = P.y + 9
-            if Host.entity.exists(e.id) then
-                Host.entity.setPos(e.id, e.x, e.y, -.6)
+            for i, bird in ipairs(e.flock) do
+                Host.entity.setPos(bird.id, e.x + bird.dx, e.y + bird.dy, -.6)
+                Host.entity.setOrder(bird.id, FLOCK_ORDER)
+                local frame = 1 + math.floor(e.t / Config.player.animRate + i * .65) % #e.run
+                if bird.pose ~= e.run[frame] then
+                    bird.pose = e.run[frame]
+                    Host.entity.setSprite(bird.id, bird.pose)
+                end
             end
             e.dropClock = e.dropClock + dt
             for i = 1, #e.bombs do
                 local spot = e.bombs[i]
                 if not spot.sid and not spot.dropped
                     and e.dropClock >= spot.at - c.shadowLead then
-                    spot.sid = Host.entity.new("shadow", spot.x, spot.y, .3)
-                    Host.entity.setScale(spot.sid, 2.2, 1.4, 1)
+                    spot.sid = Host.entity.new("poop_shadow", spot.x, spot.y, .3)
+                    Host.entity.setScale(spot.sid, c.dropScale, c.dropScale, 1)
                 end
                 if not spot.dropped and e.dropClock >= spot.at then
                     if spot.sid and Host.entity.exists(spot.sid) then
@@ -502,8 +522,7 @@ function Dino.update(dt, P, T)
                         radius = c.radius, t = 0, life = c.poopLife,
                         id = Host.entity.new("poop", spot.x, spot.y, 0),
                     }
-                    local sz = c.radius * 1.6
-                    Host.entity.setScale(s.id, sz, sz, 1)
+                    Host.entity.setScale(s.id, c.dropScale, c.dropScale, 1)
                     table.insert(Dino.their, s)
                     fx.event("splash", spot.x, spot.y, .5)
                 end
@@ -511,41 +530,43 @@ function Dino.update(dt, P, T)
             gone = e.dropClock >= e.finishedAt
 
         elseif e.chase then
-            -- T-Rex: accelerates from behind unless you keep steering;
-            -- stops on blocking obstacles, gulps other nuisance dinos.
-            e.life = e.life - dt
-            -- "若保持方向不变，速度越来越快"（1.2.6）：ramp 计的是玩家
-            -- 停留在同一档朝向上的时长，换档（A/D/W/转向灌木）即重置
-            if P.heading ~= e.lastH then
-                e.steerT = 0
-                e.lastH = P.heading
+            if not e.still and not gone then
+                local c = Config.trex
+                e.life = math.max(0, e.life - dt)
+                local x, speedMul = e.x, c.speedMax
+                if e.life > 0 then
+                    if P.heading ~= e.lastH then
+                        e.steerT = 0
+                        e.lastH = P.heading
+                    end
+                    e.steerT = e.steerT + dt
+                    local ramp = math.min(1, e.steerT / Data.enemies.trex.rampTime)
+                    speedMul = c.speedMin + (c.speedMax - c.speedMin) * ramp
+                    x = x + U.clamp((P.x - x) * 2.2, -4, 4) * dt
+                end
+                local y = e.y + P.cruiseSpeed() * speedMul * dt
+                if blockingAt(T, x, y + 1) then
+                    e.still = true
+                    fx.event("impact", e.x, e.y + 1, 1.2)
+                    fx.shake(.25, .3)
+                else
+                    e.x, e.y = x, y
+                end
             end
-            e.steerT = e.steerT + dt
-            local ramp = math.min(1, e.steerT / Data.enemies.trex.rampTime)
-            -- 1113：整体放慢，配合大视野留反应时间
-            e.y = e.y + (speed * (.45 + .5 * ramp) + .5) * dt
-            e.x = e.x + U.clamp((P.x - e.x) * 2.2, -4, 4) * dt
-            if e.life <= 0 then gone = true; fx.sound("crash", .4) end
-            -- hits a blocking obstacle: loses interest
-            local hitBlock = blockingAt(T, e.x, e.y + 1)
-            if hitBlock then
-                gone = true
-                fx.event("impact", e.x, e.y, 1.2)
-                fx.shake(.25, .3)
-            end
-            -- eats other nuisance dinos on its path
-            for j = #Dino.enemies, 1, -1 do
-                local o = Dino.enemies[j]
-                if o ~= e and not o.walk and not o.ptero and not o.chase then
-                    local dx, dy = o.x - e.x, o.y - e.y
-                    if dx * dx + dy * dy < 3.2 then
+            local pursuing = not e.still and e.life > 0
+            if not gone and pursuing then
+                for j = #Dino.enemies, 1, -1 do
+                    local o = Dino.enemies[j]
+                    if o ~= e and not o.walk and not o.ptero and not o.chase
+                        and U.dist2(o.x, o.y, e.x, e.y) < 3.2 then
                         fx.event("impact", o.x, o.y, .8)
                         removeAt(Dino.enemies, j)
+                        if j < i then i = i - 1 end
                     end
                 end
             end
-            if P.alive and P.flyT <= 0 and e.y > P.y - .6 and
-                math.abs(e.x - P.x) < e.radius + P.radius then
+            local caught = pursuing and e.y > P.y - .6 and math.abs(e.x - P.x) < e.radius + P.radius
+            if not gone and P.alive and P.flyT <= 0 and (caught or overlaps(e, P)) then
                 P:hurt(true, "The chasing T-Rex caught you.")   -- 一口吞掉
             end
 
@@ -590,21 +611,8 @@ function Dino.update(dt, P, T)
             e.fireFrame = frame
             Host.entity.setRot(e.id, 0, 0, rot)
 
-        elseif e.baby then
-            -- 幼体：玩家进窝才整窝同时炸开，沿"离窝心"方向猛冲（1113 加强）
-            if not e.fled and U.dist(e.x, e.y, P.x, P.y) < Data.enemies.para.scatterR then
-                e.fled = true
-            end
-            if e.fled and not e.vx then
-                local ax, ay = e.x - (e.cx or e.x), e.y - (e.cy or e.y)
-                local ang = U.atan2(ay, ax) + (math.random() * 2 - 1) * .5
-                e.vx, e.vy = math.cos(ang) * 7, math.sin(ang) * 7
-                Host.entity.setRot(e.id, 0, 0, -math.deg(U.atan2(e.vx, e.vy)))
-            end
-            if e.fled then e.x = e.x + e.vx * dt; e.y = e.y + e.vy * dt end
-
         elseif e.still then
-            -- adults just stand; nothing to update
+            -- Sleeping mounts share the target list but stay in place.
 
         elseif e.charge then
             -- 三角龙：路径偏纵、几乎不跟人（1113：与横移的似鸟龙区分）
@@ -616,7 +624,7 @@ function Dino.update(dt, P, T)
             if e.vy then e.y = e.y + e.vy * dt end
         end
 
-        if e.run and (not e.baby or e.fled) then
+        if e.run and not e.still then
             local poses = e.fireFrame and Data.enemies[e.kind].fire or e.run
             local frame = e.fireFrame or (1 + math.floor(e.t / Config.player.animRate) % #poses)
             if poses[frame] ~= e.pose then
@@ -624,9 +632,10 @@ function Dino.update(dt, P, T)
                 Host.entity.setSprite(e.id, e.pose)
             end
         end
-        if e.walk or e.ptero then
-            moveEnt(e)
-        elseif not gone then
+        if e.ptero then
+            moveEnt(e, -.6)
+            Host.entity.setOrder(e.id, FLOCK_ORDER)
+        elseif e.walk or not gone then
             moveEnt(e)
         end
 

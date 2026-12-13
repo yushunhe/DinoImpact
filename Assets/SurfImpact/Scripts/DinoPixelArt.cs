@@ -41,8 +41,8 @@ namespace DinoImpact
                 pivot = new Vector2(.5f, .14f);
             else if (name == "rock" || name == "rock_small" || name == "log" ||
                      name == "pebble" ||
-                     name == "grass_tuft" || name == "mud" || name == "footprint" ||
-                     name == "mushroom" || name == "spring" || name == "poop")
+                     name == "grass_tuft" || name == "footprint" ||
+                     name == "mushroom" || name == "spring" || name == "poop" || name == "poop_shadow")
                 pivot = new Vector2(.5f, .3f);
             // 植被素材（Assets/Resources/Dino/*.png，来源 Assets/Art/gemini）：
             // 世界高度按这张表归一（PPU 反推），锚点在底边中心=触地点。
@@ -111,12 +111,14 @@ namespace DinoImpact
                 case "rider": return Rider();
                 case "zzz": return Zzz();
                 case "arrow": return ArrowArt();
-                case "feather": return Feather(name, false);
-                case "feather_hostile": return Feather(name, true);
+                case "feather_hostile": return Feather();
                 case "poop": return Poop();
+                case "poop_shadow": return PoopShadow();
                 case "grass_tuft": return GrassTuft();
                 case "footprint": return Footprint();
-                case "mud": return Mud();
+                case "lightning": return Lightning();
+                case "turn_pickup": return TurnPickup();
+                case "charge_impact": return ChargeImpact();
                 case "mushroom": return Mushroom();
                 case "spring": return Spring();
                 case "fruit_energy": return Fruit("#F2C14E", "#B78C35");
@@ -717,13 +719,13 @@ namespace DinoImpact
             return c.ToSprite("arrow", 26f, new Vector2(.5f, .5f));
         }
 
-        static Sprite Feather(string name, bool hostile)
+        static Sprite Feather()
         {
             var c = new Canvas(15, 27);
-            Color32 edge = Hex(hostile ? "#50242B" : "#182F41");
-            Color32 vane = Hex(hostile ? "#EC795F" : "#71C6D8");
-            Color32 shade = Hex(hostile ? "#AE443F" : "#387EAA");
-            Color32 quill = Hex(hostile ? "#FFE1AD" : "#E9FBF4");
+            Color32 edge = Hex("#50242B");
+            Color32 vane = Hex("#EC795F");
+            Color32 shade = Hex("#AE443F");
+            Color32 quill = Hex("#FFE1AD");
             c.Triangle(8, 26, 1, 15, 4, 5, edge);
             c.Triangle(8, 26, 13, 19, 11, 8, edge);
             c.Triangle(4, 5, 8, 26, 11, 8, edge);
@@ -733,7 +735,7 @@ namespace DinoImpact
             c.Line(6, 2, 8, 22, 1, quill);
             c.Line(6, 12, 4, 16, 1, quill);
             c.Line(7, 17, 10, 20, 1, vane);
-            return c.ToSprite(name, 24f, new Vector2(.5f, .5f));
+            return c.ToSprite("feather_hostile", 24f, new Vector2(.5f, .5f));
         }
 
         static Sprite Poop()
@@ -747,6 +749,15 @@ namespace DinoImpact
             c.Ellipse(8f, 11.5f, 2.6f, 2.2f, dark);
             c.Ellipse(8f, 11.5f, 1.8f, 1.5f, mid);
             return c.ToSprite("poop", 20f, new Vector2(.5f, .3f));
+        }
+
+        static Sprite PoopShadow()
+        {
+            // Match the contact ellipse and origin of Poop() at the same world scale.
+            var c = new Canvas(16, 16);
+            c.Ellipse(8f, 4f, 5.6f, 3.4f, new Color32(17, 25, 12, 88));
+            c.Ellipse(8f, 4f, 4.6f, 2.6f, new Color32(17, 25, 12, 152));
+            return c.ToSprite("poop_shadow", 20f, new Vector2(.5f, .3f));
         }
 
         static Sprite GrassTuft()
@@ -779,17 +790,77 @@ namespace DinoImpact
             return c.ToSprite("footprint", 20f, new Vector2(.5f, .5f));
         }
 
-        static Sprite Mud()
+        static Sprite Lightning()
         {
-            var c = new Canvas(28, 18);
-            Color32 edge = Hex("#2E1D0D"), dark = Hex("#4A3018"), mid = Hex("#5F4322"), bub = Hex("#7A5A32");
-            c.Ellipse(14f, 8f, 13.5f, 8f, edge);
-            c.Ellipse(14f, 8f, 12f, 6.8f, dark);
-            c.Ellipse(12f, 9f, 8f, 4.2f, mid);
-            c.Ellipse(6f, 6f, 1.8f, 1.2f, bub);
-            c.Ellipse(18f, 10f, 1.5f, 1f, bub);
-            c.Ellipse(22f, 6f, 1.2f, .9f, bub);
-            return c.ToSprite("mud", 18f, new Vector2(.5f, .5f));
+            var c = new Canvas(28, 30);
+            Color32 edge = Hex("#633915"), gold = Hex("#FFC239"), shine = Hex("#FFF2AD");
+            c.Ellipse(14f, 15f, 13f, 13f, new Color32(248, 188, 65, 32));
+            c.Triangle(6, 13, 15, 27, 24, 27, gold);
+            c.Triangle(6, 13, 24, 27, 17, 17, gold);
+            c.Triangle(6, 13, 17, 17, 12, 13, gold);
+            c.Triangle(17, 17, 23, 17, 8, 2, gold);
+            c.Triangle(17, 17, 8, 2, 12, 13, gold);
+            c.Line(15, 27, 24, 27, 2, edge);
+            c.Line(24, 27, 17, 17, 2, edge);
+            c.Line(17, 17, 23, 17, 2, edge);
+            c.Line(23, 17, 8, 2, 2, edge);
+            c.Line(8, 2, 12, 13, 2, edge);
+            c.Line(12, 13, 6, 13, 2, edge);
+            c.Line(6, 13, 15, 27, 2, edge);
+            c.Line(16, 24, 10, 15, 2, shine);
+            c.Line(2, 21, 6, 21, 1, shine);
+            c.Line(4, 19, 4, 23, 1, shine);
+            c.Line(20, 6, 24, 6, 1, shine);
+            c.Line(22, 4, 22, 8, 1, shine);
+            return c.ToSprite("lightning", 18f, new Vector2(.5f, .5f));
+        }
+
+        static Sprite TurnPickup()
+        {
+            var c = new Canvas(36, 36);
+            Color32 edge = Hex("#163738"), fill = Hex("#286A64"), arrow = Hex("#D5FFE8");
+            c.Ellipse(18f, 18f, 17f, 17f, edge);
+            c.Ellipse(18f, 18f, 15f, 15f, fill);
+            for (int i = 0; i < 3; i++)
+            {
+                float angle = (i * 120 + 10) * Mathf.Deg2Rad;
+                Vector2 point = new Vector2(18f + 10f * Mathf.Cos(angle), 18f + 10f * Mathf.Sin(angle));
+                for (int j = 1; j <= 9; j++)
+                {
+                    angle = (i * 120 + 10 + j * 9) * Mathf.Deg2Rad;
+                    var next = new Vector2(18f + 10f * Mathf.Cos(angle), 18f + 10f * Mathf.Sin(angle));
+                    c.Line(Mathf.RoundToInt(point.x), Mathf.RoundToInt(point.y),
+                        Mathf.RoundToInt(next.x), Mathf.RoundToInt(next.y), 3, arrow);
+                    point = next;
+                }
+                var radial = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 4f;
+                var tangent = new Vector2(-radial.y, radial.x);
+                Vector2 tip = point + tangent;
+                c.Triangle(point.x + radial.x, point.y + radial.y,
+                    point.x - radial.x, point.y - radial.y, tip.x, tip.y, arrow);
+            }
+            return c.ToSprite("turn_pickup", 20f, new Vector2(.5f, .5f));
+        }
+
+        static Sprite ChargeImpact()
+        {
+            var c = new Canvas(64, 64);
+            var stream = new Color32(47, 132, 238, 90);
+            var wave = new Color32(78, 190, 255, 164);
+            var rim = new Color32(170, 229, 255, 220);
+            var gleam = new Color32(224, 249, 255, 235);
+            // Build a bow wave which opens into two tapered trails behind the head.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                c.Triangle(32, 58, 32 - side * 25, 40, 32 - side * 29, 3, stream);
+                c.Triangle(32, 56, 32 - side * 20, 43, 32 - side * 26, 15, wave);
+                c.Line(32, 57, 32 - side * 15, 52, 4, rim);
+                c.Line(32 - side * 15, 52, 32 - side * 23, 43, 3, rim);
+                c.Line(32 - side * 23, 43, 32 - side * 29, 25, 2, wave);
+                c.Line(32 - side * 25, 37, 32 - side * 31, 17, 1, rim);
+            }
+            c.Line(25, 56, 39, 56, 2, gleam);
+            return c.ToSprite("charge_impact", 36f, new Vector2(.5f, .65f));
         }
 
         static Sprite Mushroom()

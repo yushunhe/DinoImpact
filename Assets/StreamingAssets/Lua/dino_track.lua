@@ -16,6 +16,7 @@ local T = {
     nextObstacle = 0,
     nextEgg = 0,
     nextEnemy = 0,
+    nextChase = 0,
     nextGrove = 0,
     brakeT = 0,          -- 刹车时干扰龙的上门计时（1113）
 }
@@ -46,6 +47,11 @@ local function addItem(sprKey, x, y, itemType)
     return it
 end
 
+local function addTrackObject(kind, x, y)
+    if Data.items[kind] then return addItem(kind, x, y, kind) end
+    return addObstacle(kind, x, y)
+end
+
 function T.addEgg(x, y)
     if T.isBlocked(x, y) then return nil end
     return addItem("egg", x, y, "egg")
@@ -56,8 +62,13 @@ function T.addFruit(kind, x, y)
     return addItem(kind, x, y, "fruit")
 end
 
+function T.addLightning(x, y)
+    if T.isBlocked(x, y) then return nil end
+    return addItem("lightning", x, y, "lightning")
+end
+
 function T.addObstacle(kind, x, y)
-    return addObstacle(kind, x, y)
+    return addTrackObject(kind == "bush" and "turn_pickup" or kind, x, y)
 end
 
 -- sleeping mount dinosaur (1.2.7): walks right past it - it never hurts the
@@ -65,7 +76,7 @@ end
 function T.addSleepDino(mountKey, x, y)
     local m = Data.mounts[mountKey]
     local id = Host.entity.new(m.sleep, x, y, 0)
-    local scale = Config.dinoScale * Config.mount.groundScale
+    local scale = Config.dinoScale * Config.mount.groundScale * (m.visualScale or 1)
     Host.entity.setScale(id, scale, scale, 1)
     local height = m.artistPose and Host.entity.getSpriteHeight(id)
     local range = Config.mount.range * (height and height / Config.mount.referenceHeight or 1)
@@ -206,7 +217,7 @@ local function spawnObstacleRow(P, y)
     local cx = P:futureX(y)
     -- 睡觉的恐龙：换乘点（也当阻拦物处理）
     if U.chance(S.sleepChance) then
-        local key = U.choice(Data.mountOrder)
+        local key = U.pick(Data.mountWeights)
         local sx = cx + (math.random() * 2 - 1) * 3.5
         if not T.isBlocked(sx, y) then T.addSleepDino(key, sx, y) end
         return
@@ -222,7 +233,7 @@ local function spawnObstacleRow(P, y)
             local ox = fx0 + math.cos(ang) * 2.4
             local oy = y + math.sin(ang) * 1.6
             if not T.isBlocked(ox, oy) then
-                addObstacle(U.pick(Data.obstacleWeights), ox, oy)
+                addTrackObject(U.pick(Data.obstacleWeights), ox, oy)
             end
         end
         return
@@ -230,12 +241,14 @@ local function spawnObstacleRow(P, y)
     -- 密度上调：一行 2~4 个（原来 1~3）；阻拦类仍贴脸放，保证撞得实
     local count = math.random(2, U.chance(.45) and 4 or 3)
     for i = 1, count do
-        local kind = U.pick(Data.obstacleWeights)
-        local spread = Data.obstacles[kind].class == "block" and 6.5 or 10
+        local lightning = U.chance(S.lightningChance)
+        local kind = lightning and "lightning" or U.pick(Data.obstacleWeights)
+        local obstacle = Data.obstacles[kind]
+        local spread = lightning and 5 or (obstacle and obstacle.class == "block" and 6.5 or 10)
         local x = cx + (math.random() * 2 - 1) * spread
         local oy = y + (i - 1) * .9
-        if not T.isBlocked(x, oy) and not eggNear(x, y) then
-            addObstacle(kind, x, oy)
+        if not T.isBlocked(x, oy) and not eggNear(x, oy) then
+            addTrackObject(kind, x, oy)
         end
     end
 end
@@ -256,9 +269,11 @@ function T.reset(P)
     T.nextObstacle = P.y + S.safeStart
     T.nextEgg = P.y + 4.5
     T.nextEnemy = P.y + S.safeStart + 14
+    T.nextChase = P.distance + Config.trex.firstAt
     T.nextGrove = P.y + GF.firstAt
     T.brakeT = S.brakeEventGap[1]
     for i = 1, 3 do T.addEgg(P.x - 1.2 + (i - 1) * 1.2, P.y + 5.5) end
+    T.addLightning(P.x, P.y + S.safeStart - 3)
     -- 开局默认骑乘似鸟龙在 UI 上说明；路上先给一只睡觉的三角龙当教学换乘点
     T.addSleepDino("trike", P.x + 3.2, P.y + S.safeStart + 6)
 end
@@ -308,12 +323,6 @@ local function hitObstacle(it, P)
             P.y = P.y + (P.y - iy) * k
             P:extendInvuln(Config.run.postHit)
         end
-    elseif it.class == "turn" then
-        it.dead = true
-        if P:applyEffect("turn") then
-            fx.sound("tick", .5)
-            fx.event("sparkle", P.x, P.y, .5)
-        end
     elseif it.class == "confuse" then
         it.dead = true
         if P:applyEffect("confuse") then
@@ -322,7 +331,7 @@ local function hitObstacle(it, P)
         end
     else
         it.dead = true
-        P:applyEffect(it.class)   -- slow / boost / jump
+        P:applyEffect(it.class)   -- slow / jump
     end
 end
 
@@ -352,6 +361,11 @@ function T.update(dt, P)
             Dino.spawnEvent(U.pick(Data.enemyWeights), P, T.nextEnemy)
         end
         T.nextEnemy = T.nextEnemy + 11 + math.random() * 9
+    end
+
+    local chase = Config.trex
+    if P.alive and P.distance >= T.nextChase and Dino.spawnEvent("trex", P, P.y) then
+        T.nextChase = P.distance + chase.gapMin + math.random() * (chase.gapMax - chase.gapMin)
     end
 
     -- 1113 反馈：刹车停住不等于安全区，干扰龙照样上门来找（可射可躲）
@@ -399,7 +413,7 @@ function T.update(dt, P)
                 local k = it.range * 2 * (1 + .035 * math.sin(now * 2.2 + it.y))
                 Host.entity.setScale(it.ring, k, k, 1)
             end
-            if (it.type == "egg" or it.type == "fruit") then
+            if it.baseY then
                 local dy = it.baseY + math.sin(now * 2.6 + it.phase) * .12
                 it.y = dy
                 Host.entity.setPos(it.id, it.x, dy, 0)
@@ -412,6 +426,18 @@ function T.update(dt, P)
                     fx.sound(Config.juice.eggSound, .8)
                     fx.event("sparkle", it.x, it.baseY, .8)
                     fx.shake(Config.juice.eggShake, .15)
+                elseif it.type == "lightning" and canCollect then
+                    it.dead = true
+                    remove = true
+                    P:collectLightning()
+                    fx.sound("boost", .9)
+                    fx.event("boost", P.x, P.y, 1.1)
+                elseif it.type == "turn_pickup" and canCollect then
+                    it.dead = true
+                    remove = true
+                    P:forceTurn()
+                    fx.sound("tick", .5)
+                    fx.event("sparkle", it.x, it.y, .65)
                 elseif it.type == "fruit" and canCollect then
                     it.dead = true
                     remove = true

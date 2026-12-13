@@ -25,7 +25,7 @@ local UI = {
     lastKills = 0,
     lastMounts = 0,
     lastArrows = A.max,
-    lastHp = R.hpMax,
+    lastHp = R.hpStart,
     titleT = 0,
     displayT = 0,
     fade = { a = 0, color = C.ink },
@@ -316,7 +316,7 @@ end
 function UI.resetRun()
     UI.cache = {}
     UI.lastEggs, UI.lastKills, UI.lastMounts = 0, 0, 0
-    UI.lastArrows, UI.lastHp = A.max, R.hpMax
+    UI.lastArrows, UI.lastHp = A.max, R.hpStart
     UI.showMenu(false)
     UI.showPause(false)
     UI.showResults(false)
