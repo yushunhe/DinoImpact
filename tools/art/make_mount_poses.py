@@ -153,32 +153,11 @@ def blue_palette(reference):
     return palette
 
 
-def flat_pter_pose(source, crop, size, membrane, sleeping=False):
-    frame = source.crop(crop).resize(size, Image.Resampling.BOX)
-    pixels = frame.load()
-    for y in range(frame.height):
-        for x in range(frame.width):
-            r, g, b, alpha = pixels[x, y]
-            if alpha < 128:
-                pixels[x, y] = (0, 0, 0, 0)
-            elif sleeping and y < 32 and min(r, g, b) > 175:
-                pixels[x, y] = (101, 62, 16, 255)
-            elif y >= 14 and 60 < r and g < 190 and .22 * r <= b <= .40 * r:
-                # Merge the source's light and brown membrane fills. The
-                # brown body, beak and thin outline retain their own colors.
-                pixels[x, y] = (*membrane, 255)
-            else:
-                pixels[x, y] = (r, g, b, 255)
-    return frame
-
-
-def export_dein_and_pter():
+def export_dein():
     with Image.open(SOURCES / 'dein-pter-paintover.png') as sheet:
         dein = sheet.crop((265, 0, 632, sheet.height)).convert('RGBA')
     with Image.open(SOURCES / 'dein-blue-palette.png') as reference:
         palette = blue_palette(reference)
-    with Image.open(SOURCES / 'pter-flat-membranes.png') as reference:
-        membrane = reference.getpixel((400, 420))[:3]
     dein_crop, dein_size = (490, 784, 1110, 2434), (73, 194)
     dein_rows = ((794, 31), (908, 107), (1080, 217), (1180, 270), (1275, 319),
                  (1460, 396), (1600, 480), (1760, 560), (1880, 630), (2421, 930))
@@ -202,20 +181,6 @@ def export_dein_and_pter():
             frame.putalpha(frame.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
             blue_plumage(frame, palette).save(OUTPUT / f'mount_dein_fire{index}.png')
 
-    flight = (72, 780, 1528, 1580), (248, 136)
-    ground = (550, 845, 1050, 1645), (85, 136)
-    for index in range(4):
-        flying = index < 2
-        name = f'fly{index}' if flying else f'run{index - 2}'
-        crop, size = flight if flying else ground
-        with Image.open(SOURCES / f'yilong{index + 1}.png') as original:
-            source = original.convert('RGBA')
-            frame = flat_pter_pose(source, crop, size, membrane)
-            frame.save(OUTPUT / f'mount_pter_{name}.png')
-            if index == 2:
-                frame = flat_pter_pose(source, crop, size, membrane, sleeping=True)
-                frame.save(OUTPUT / 'mount_pter_sleep.png')
-
 
 if __name__ == '__main__':
     with Image.open(SOURCES / 'ornithomimus-plumage.png') as art:
@@ -238,4 +203,4 @@ if __name__ == '__main__':
         with Image.open(SOURCES / f'jialong{index}.png') as art:
             ankylo.append(art.convert('RGBA').crop((510, 730, 1090, 2228)))
     export('ankylo', ankylo, (65, 162))
-    export_dein_and_pter()
+    export_dein()

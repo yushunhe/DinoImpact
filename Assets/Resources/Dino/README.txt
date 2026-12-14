@@ -52,13 +52,17 @@ the eyes on the same registered body. Import at 64 pixels per unit, Point,
 uncompressed, pivot (0.5, 0.40). Each swap point measures the scaled sprite
 in Unity to set its ring diameter, interaction radius and marker height.
 
-The same exporter registers the Deinonychus (mount_dein_*) and Pteranodon
-(mount_pter_*) frames from the original chilong and yilong poses. It applies
-the blue palette from dein-blue-palette.png to Deinonychus. The jump frames
-spread both small wings, and dein-tail-whip.png supplies the coil and release.
-Feathers leave the extended tail along local +X. Pteranodon uses a single
-membrane color sampled from pter-flat-membranes.png and the smooth body
-from the original pose in every frame.
+The same exporter registers the Deinonychus (mount_dein_*) frames from the
+original chilong poses and applies the blue palette from dein-blue-palette.png.
+The jump frames spread both small wings, and dein-tail-whip.png supplies
+the coil and release.
+Feathers leave the extended tail along local +X.
+
+The short-down sprites in this folder use the artist's yilong poses and
+Assets/Art/yazuilong+baolong.zip as references. Import mount_pter_* and
+mount_trex_* at 64 pixels per unit, mount_para_* and enemy_trex* at 96,
+and enemy_para_baby* at 192. These ratios preserve world size across
+poses. Use Point filtering, no compression and a (0.5, 0.40) pivot.
 
 Current vegetation set
 ----------------------
