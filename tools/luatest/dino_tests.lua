@@ -717,6 +717,28 @@ check(rex and rex.steerT > .8, "保持方向不变：暴龙加速计时累积")
 step(.05, { right = true })
 check(rex and rex.steerT < .2, "换档立刻重置追逐加速")
 
+io.write("T-Rex contact is confined to its current body\n")
+do
+    startFresh()
+    local adult = Game.debugSpawnEnemy("trex", P.x)
+    adult.y = P.y - 1
+    P.flyT = .1
+    step(.05, { stop = true })
+    check(P.alive, "flying avoids an overlapping T-Rex")
+    step(.05, { stop = true })
+    check(not P.alive, "landing in contact with the T-Rex is lethal")
+
+    for _, lead in ipairs({ 4, 22 }) do
+        startFresh()
+        adult = Game.debugSpawnEnemy("trex", P.x)
+        adult.y = P.y + lead
+        local startY = P.y
+        steps(5, .05)
+        check(P.alive and P.y > startY and adult.life > 0 and Host.entity.exists(adult.id),
+            "running in the same lane behind an active T-Rex is safe at a lead of " .. lead)
+    end
+end
+
 io.write("adult T-Rex runs off or stops at a blocking obstacle\n")
 do
     startFresh()

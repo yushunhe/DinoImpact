@@ -565,8 +565,7 @@ function Dino.update(dt, P, T)
                     end
                 end
             end
-            local caught = pursuing and e.y > P.y - .6 and math.abs(e.x - P.x) < e.radius + P.radius
-            if not gone and P.alive and P.flyT <= 0 and (caught or overlaps(e, P)) then
+            if not gone and P.alive and P.flyT <= 0 and overlaps(e, P) then
                 P:hurt(true, "The chasing T-Rex caught you.")   -- 一口吞掉
             end
 
