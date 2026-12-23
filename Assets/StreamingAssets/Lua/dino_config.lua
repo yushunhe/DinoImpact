@@ -108,16 +108,17 @@ C.ptero = {
     poopLife = 2.6,
 }
 
--- 路过蜥脚类：三只巨型脚掌横向覆盖战场，逐脚落下并留出可躲的缝。
+-- 蜥脚龙从前方横穿，每排独立选方向，玩家可从四个脚掌之间穿过。
 C.sauropod = {
-    maxSteps = 3,
-    stepInterval = .9,
-    footRadius = 4.2,
-    footOffsetsX = { -11.5, 0, 11.5 },
-    lead = 7.5,
-    rowGap = 4.5,
-    shadowScale = { 2.2, 3.4 },
-    footScale = { 8.4, 12 },
+    speed = 1.8,
+    frameTime = .55 / 4, -- four poses per footfall, 2.2 seconds per stride
+    maxHerd = 3,
+    rowGap = 16,
+    staggerX = 5,
+    minAhead = 19,
+    compsChance = .35,
+    underAlpha = .40,
+    fadeDistance = 2,
 }
 
 C.camera = {
@@ -263,6 +264,16 @@ C.dinoScale = 1.5
 C.player = {
     radius = .55,
     animRate = .11,
+    compsFrameTime = .035, -- quick biped stride
+    deinFrameTime = .04,
+    trikeFrameTime = .05, -- eight poses per full stride
+    trexFrameTime = .04,
+    trexChaseFrameTime = .055,
+    paraFrameTime = .05,
+    chickFrameTime = .035,
+    ankyloFrameTime = .06,
+    pterFrameTime = .055,
+    wingFrameTime = .075, -- 0.60 s per wingbeat
 }
 
 C.rider = {

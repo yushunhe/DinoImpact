@@ -33,8 +33,8 @@ namespace DinoImpact
                 name.StartsWith("mount_comps_") || name.StartsWith("mount_trike_") ||
                 name.StartsWith("mount_ankylo_") || name.StartsWith("mount_dein_") ||
                 name.StartsWith("mount_pter_") || name.StartsWith("mount_para_") || name.StartsWith("mount_trex_") ||
-                name == "enemy_trex" || name == "enemy_trex_run1" ||
-                name.StartsWith("enemy_para_baby")) return raw;
+                name == "enemy_trex" || name.StartsWith("enemy_trex_run") ||
+                name.StartsWith("enemy_para_baby") || name.StartsWith("enemy_sauropod_walk")) return raw;
             Vector2 pivot = new Vector2(.5f, .5f);
             if (name.StartsWith("dino_") || name.StartsWith("mount_") ||
                 name.StartsWith("enemy_"))

@@ -253,7 +253,7 @@ for _, kind in ipairs({ "comps", "trike", "ankylo" }) do
         and #T.findMountsNear(sleeper.x + sleeper.range + .01, sleeper.y) == 0,
         kind .. " mount prompt uses its own ring radius")
     steps(3, .04)
-    check(#run == 2 and visual.sprite == run[2], kind .. " alternates between its two strides")
+    check(visual.sprite ~= run[1], kind .. " steps while the sleeping mount rests")
     local resting = host._debug.entities()[sleeper.id]
     check((resting.sprite or resting.kind) == Data.mounts[kind].sleep,
         kind .. " stays in its resting pose at the swap point")
@@ -262,6 +262,32 @@ for _, kind in ipairs({ "comps", "trike", "ankylo" }) do
     local mounted = host._debug.entities()[P.id]
     check(M.current.key == kind and mounted.scale[1] == resting.scale[1],
         kind .. " keeps its ground scale after mounting")
+end
+
+io.write("Eight-frame stride transitions\n")
+for _, kind in ipairs({ "comps", "trike", "dein", "para", "ankylo" }) do
+    startFresh()
+    if M.current.key ~= kind then
+        Game.debugSpawnMount(kind, P.x, P.y + 2)
+        step(.02, { mount = true, stop = true })
+    end
+    local run = Data.mounts[kind].run
+    local prefix = "mount_" .. kind .. "_run"
+    check(#run == 8 and run[1] == prefix .. "0" and run[5] == prefix .. "1",
+        kind .. " footfalls are half a cycle apart")
+    D.spawnEvent(kind, P, P.y + 15)
+    local wild = host._debug.entities()[D.enemies[1].id]
+    local seen = {}
+    step(.005)
+    for i, pose in ipairs(run) do
+        check(not seen[pose] and (wild.sprite or wild.kind) == pose and P.spriteName == pose,
+            kind .. " reaches distinct stride pose " .. i .. " wild and mounted")
+        seen[pose] = true
+        step(run.frameTime)
+    end
+    check(wild.sprite == run[1] and P.spriteName == run[1], "both strides loop back to the first footfall")
+    step(run.frameTime, { stop = true })
+    check(wild.sprite == run[2] and P.spriteName == run[1], "braking freezes only the ridden " .. kind)
 end
 
 io.write("arrow flight matches the heading (箭头朝向=玩家偏转方向)\n")
@@ -472,6 +498,40 @@ check(P.chargeT > 0, "triceratops skill: charge")
 check(M.current.uses == 0, "the charge consumed the only use")
 step(.05, { skill = true })
 check(M.current.uses == 0, "no phantom charges")
+
+io.write("Pteranodon folded stride, takeoff and touchdown\n")
+do
+    startFresh()
+    Game.debugSpawnMount("pter", P.x, P.y + 2)
+    step(.02, { mount = true, stop = true })
+    local set = Data.mounts.pter
+    local run, fly = set.run, set.fly
+    check(#run == 8 and #fly == 8 and #set.unfold == 2, "pteranodon has separate ground, flight and transition poses")
+    step(.005)
+    for i, pose in ipairs(run) do
+        check(P.spriteName == pose, "folded stride reaches pose " .. i)
+        step(run.frameTime)
+    end
+    step(3 * run.frameTime)
+    step(.01, { skill = true, stop = true })
+    check(P.spriteName == set.unfold[1], "takeoff starts folded regardless of the walking phase")
+    step(fly.frameTime, { stop = true })
+    check(P.spriteName == set.unfold[2], "the second opening pose precedes the first wingbeat")
+    for i, pose in ipairs(fly) do
+        step(fly.frameTime, { stop = true })
+        check(P.spriteName == pose, "hover reaches wingbeat pose " .. i)
+    end
+    step(fly.frameTime, { stop = true })
+    check(P.spriteName == fly[1], "flight loops without replaying takeoff")
+    P.flyT = 2 * fly.frameTime
+    step(.01, { stop = true })
+    check(P.spriteName == set.unfold[2], "approach reverses the opening poses")
+    step(fly.frameTime, { stop = true })
+    check(P.spriteName == set.unfold[1], "the wings fold before touchdown")
+    step(fly.frameTime, { stop = true })
+    check(P.spriteName == run[4], "landing resumes the paused walking phase")
+end
+
 startFresh()
 Game.debugSpawnMount("pter", P.x, P.y + 2.2)
 steps(1, .05)
@@ -615,12 +675,21 @@ do
     local adult, baby = D.enemies[1], D.enemies[2]
     local entities = host._debug.entities()
     local startX, velocityX, velocityY = adult.x, adult.vx, adult.vy
-    step(Config.player.animRate * 1.1, { stop = true })
+    step(.005, { stop = true })
+    local adultRun, babyRun = Data.enemies.para.run, Data.enemies.para.babies.run
+    local seen = {}
+    for i, pose in ipairs(babyRun) do
+        check(not seen[pose] and baby.pose == pose, "a wild chick reaches distinct stride pose " .. i)
+        seen[pose] = true
+        step(babyRun.frameTime, { stop = true })
+    end
     check(adult.kind == "para" and adult.x ~= startX and math.abs(adult.vx) < 2.2
-        and entities[adult.id].sprite == "mount_para_run1", "the adult walks sideways more slowly than Ornithomimus")
+        and entities[adult.id].sprite == adultRun[1 + math.floor(adult.t / adultRun.frameTime) % #adultRun],
+        "the adult walks sideways more slowly than Ornithomimus")
     check(entities[adult.id].scale[1] == sleepingParaScale, "the wild adult uses the larger scale")
     check(not baby.charge and baby.vx == velocityX and baby.vy == velocityY
-        and entities[baby.id].sprite == "enemy_para_baby_run1", "distant chicks match the adult's gait and velocity")
+        and #babyRun == 8 and entities[baby.id].sprite == babyRun[1],
+        "distant chicks match the adult's velocity with a quicker stride")
     check(entities[baby.id].scale[1] == Config.dinoScale * 3, "wild chicks are three times larger")
     baby.x, baby.y = P.x + 2, P.y + 3
     step(.05, { stop = true })
@@ -639,8 +708,20 @@ do
     step(.05, { mount = true, stop = true })
     check(M.current.key == "trex" and P.spriteName == "mount_trex_run0",
         "mounting swaps the player to the hatchling stride art")
-    step(Config.player.animRate * 1.1)
-    check(entities[P.id].sprite == "mount_trex_run1", "the mounted hatchling alternates stride frames")
+    local mount = Data.mounts.trex
+    check(#mount.run == 8 and #mount.jump == 8, "the hatchling has eight running and eight jumping poses")
+    step(.005)
+    for i, pose in ipairs(mount.run) do
+        check(entities[P.id].sprite == pose, "mounted hatchling reaches running pose " .. i)
+        step(mount.run.frameTime)
+    end
+    step(.02, { skill = true })
+    step(mount.jumpDur / 16)
+    for i, pose in ipairs(mount.jump) do
+        check(P.spriteName == pose, "hatchling reaches jumping pose " .. i)
+        steps(2, mount.jumpDur / 16)
+    end
+    check(P.spriteName:match("^mount_trex_run"), "the hatchling resumes its stride on landing")
 end
 
 io.write("chicks gone -> hearts at risk (1.2.7)\n")
@@ -743,8 +824,16 @@ io.write("adult T-Rex runs off or stops at a blocking obstacle\n")
 do
     startFresh()
     local rex = Game.debugSpawnEnemy("trex", P.x + 5)
-    step(Config.player.animRate * 1.1, { stop = true })
-    check(host._debug.entities()[rex.id].sprite == "enemy_trex_run1", "the chasing T-Rex animates its stride")
+    local run = Data.enemies.trex.run
+    local seen = {}
+    check(#run == 8 and run[1] == "enemy_trex" and run[5] == "enemy_trex_run1",
+        "the original adult footfalls are half a stride apart")
+    step(.005, { stop = true })
+    for i, pose in ipairs(run) do
+        check(not seen[pose] and rex.pose == pose, "chasing T-Rex reaches distinct stride pose " .. i)
+        seen[pose] = true
+        step(run.frameTime, { stop = true })
+    end
     local x, y = rex.x, rex.y
     rex.life = .01
     step(.05, { stop = true })
@@ -758,11 +847,13 @@ do
     local rock = Game.debugSpawnObstacle("rock", rex.x, rex.y + 3)
     steps(4, .05, { stop = true })
     check(Host.entity.exists(rex.id) and rex.still, "a rock stops the chasing T-Rex in place")
+    local stoppedPose = rex.pose
     x, y = rex.x, rex.y
     rock.dead = true
     rex.life = .01
     steps(20, .05, { stop = true })
     check(Host.entity.exists(rex.id) and rex.x == x and rex.y == y, "the stopped T-Rex stays put after the chase would end")
+    check(rex.pose == stoppedPose, "a blocked adult stops stepping")
 end
 
 io.write("adult T-Rex chase schedule and scale\n")
@@ -787,6 +878,20 @@ do
 end
 
 io.write("pteranodon carpet-bombs the battlefield in waves\n")
+do
+    startFresh()
+    local leader = Game.debugSpawnEnemy("ptero", P.x, P.y + 10)
+    local fly = Data.mounts.pter.fly
+    local entities = host._debug.entities()
+    step(.005)
+    for i, pose in ipairs(fly) do
+        local wingman = entities[leader.flock[2].id]
+        local lead = entities[leader.id]
+        check((lead.sprite or lead.kind) == pose and (wingman.sprite or wingman.kind) == fly[i % #fly + 1],
+            "the second wingman stays one pose ahead at flight pose " .. i)
+        step(fly.frameTime)
+    end
+end
 startFresh()
 P.flyT = 100   -- keep the test alive while inspecting the pattern
 local ptero = Game.debugSpawnEnemy("ptero", P.x, P.y + 10)
@@ -836,19 +941,140 @@ for _, bird in ipairs(ptero.flock) do
 end
 check(flockGone, "all flock members leave with the lead pteranodon")
 
-io.write("sauropod feet are huge and cover the battlefield\n")
-startFresh()
-P.flyT = 100
-local saur = Game.debugSpawnEnemy("sauropod", P.x, P.y + 10)
-steps(50, .05)
-local minLegX, maxLegX, maxLegR = math.huge, -math.huge, 0
-for _, leg in ipairs(saur.legs) do
-    minLegX, maxLegX = math.min(minLegX, leg.x), math.max(maxLegX, leg.x)
-    maxLegR = math.max(maxLegR, leg.r)
+io.write("sauropods cross ahead in independent rows\n")
+do
+    local c = Config.sauropod
+    local solo, herd, left, right, mixed
+    local aligned = true
+    for seed = 1, 40 do
+        startFresh()
+        math.randomseed(seed)
+        D.spawnEvent("sauropod", P, P.y + Config.spawn.ahead)
+        local rows, comps = 0, false
+        D.update(.05, P, T)
+        for _, e in ipairs(D.enemies) do
+            if e.walk then
+                rows = rows + 1
+                left, right = left or e.dir < 0, right or e.dir > 0
+                local art = host._debug.entities()[e.id]
+                aligned = aligned and art.flip[1] == (e.dir > 0) and not art.flip[2]
+                    and e.y >= P.y + Config.spawn.ahead and art.y == e.y
+            elseif e.kind == "comps" then
+                comps = true
+            end
+        end
+        solo, herd = solo or rows == 1, herd or rows == c.maxHerd
+        mixed = mixed or (comps and rows > 1)
+        if solo and herd and left and right and mixed then break end
+    end
+    check(solo and herd and left and right, "single and multiple rows survive the forward cull, facing either way")
+    check(aligned, "all sauropods start ahead and face their direction of travel")
+    check(mixed, "a herd can share the crossing with wandering Ornithomimus")
+    check(not Game.debugSpawnEnemy("ptero", P.x), "no dropping flock during a crossing")
+    startFresh()
+    Game.debugSpawnEnemy("ptero", P.x)
+    check(not Game.debugSpawnEnemy("sauropod", P.x), "an active flock also excludes a new crossing")
+
+    startFresh()
+    D.spawnEvent("sauropod", P, P.y + 30)
+    local s = keepOnlyLast()
+    local x, y = s.x, s.y
+    steps(10, .05, { stop = true })
+    check(s.y == y and math.abs(s.x - x - s.dir * .5 * c.speed) < 1e-6,
+        "braking does not retarget or stop a horizontally crossing sauropod")
+    s.x, s.y = P.x, P.y
+    D.update(0, P, T)
+    local art = host._debug.entities()[s.id]
+    check(P.alive and art.order > host._debug.entities()[P.id].order and art.color < 1,
+        "the torso passes over the rider and fades to reveal the route")
+    check(D.killNear(s.x, s.y, 1) == 0, "a sauropod cannot be eaten")
+    s.y = P.y - Config.world.cullBack - 1
+    D.update(0, P, T)
+    check(not Host.entity.exists(s.id) and Game.debugSpawnEnemy("ptero", P.x),
+        "after the last row leaves, flocks can return")
 end
-check(#saur.legs == Config.sauropod.maxSteps, "a few giant stomps cover the attack")
-check(maxLegX - minLegX >= 20, "stomps span the battlefield")
-check(maxLegR >= 3.5, "stomp collision radius is several times the old foot")
+
+io.write("only the four painted sauropod feet are lethal\n")
+do
+    startFresh()
+    D.spawnEvent("sauropod", P, P.y + 30)
+    local s = keepOnlyLast()
+    local scale = Config.dinoScale / Data.enemies.sauropod.ppu
+    local art = host._debug.entities()[s.id]
+    local function contact(dx, dy)
+        P.alive, P.hp = true, Config.run.hpStart
+        s.x, s.y = P.x + s.dir * dx * scale, P.y - dy * scale
+        D.update(0, P, T)
+        return not P.alive
+    end
+    local frames = {
+        "1", "1a", "1b", "1c", "2", "2a", "2b", "2c",
+        "4", "4a", "4b", "4c", "3", "3a", "3b", "3c",
+    }
+    local interval = Config.sauropod.frameTime
+    check(#s.walk == #frames and math.abs(#s.walk * interval - 2.2) < 1e-6,
+        "sixteen poses preserve the 2.2-second crossing stride")
+    for i, frame in ipairs(frames) do
+        s.t = (i - .5) * interval
+        local hit = true
+        for dir = -1, 1, 2 do
+            s.dir = dir
+            hit = hit and not contact(0, 0) and not contact(-500, 0) and not contact(700, 0)
+                and not contact(0, -150) and not contact(0, 150)
+            for _, foot in ipairs(s.pose.feet) do
+                hit = hit and contact(foot[1], foot[2]) and
+                    not contact(foot[1] + foot[3] * .85, foot[2] + foot[4] * .85)
+            end
+        end
+        check(hit and #s.pose.feet == 4 and (art.sprite or art.kind) == "enemy_sauropod_walk" .. frame,
+            "frame " .. frame .. " aligns four mirrored ellipses and leaves gaps, neck, tail and belly clear")
+        local nextPose = s.walk[i % #frames + 1]
+        local moving, maxTravel = 0, 0
+        for j, foot in ipairs(s.pose.feet) do
+            local travel = math.abs(foot[1] - nextPose.feet[j][1])
+            maxTravel = math.max(maxTravel, travel)
+            if travel > 0 then moving = moving + 1 end
+        end
+        check(moving == 2 and maxTravel <= 40, "one pair steps smoothly after pose " .. frame)
+    end
+    s.t = #frames * interval
+    check(not contact(0, 0) and s.pose == s.walk[1], "the last passing pose loops to the first key")
+    s.dir, s.t = -1, 0
+    P.chargeT, P.invulnT = 1, 1
+    check(contact(-212, -145), "a front foot bypasses charge and invulnerability")
+    s.t = interval * 8
+    check(not contact(-212, -145), "a vacated footprint immediately becomes safe")
+    P.flyT = 1
+    check(not contact(-212, 145), "a flying mount passes above the feet")
+end
+
+io.write("a crossing stops the chasing adult but lets smaller dinosaurs through\n")
+do
+    startFresh()
+    D.spawnEvent("sauropod", P, P.y + 30)
+    local s = keepOnlyLast()
+    s.x, s.y = P.x, P.y - 1
+    local adult = Game.debugSpawnEnemy("trex", P.x)
+    local runner = Game.debugSpawnEnemy("comps", P.x + 3, s.y)
+    runner.vx, runner.vy = 2, 0
+    local x = runner.x
+    for _ = 1, 16 do D.update(.05, P, T) end
+    check(adult.still and adult.y < s.y and P.alive, "the T-Rex stops even in a gap between the feet")
+    check(runner.x > x + 1 and Host.entity.exists(runner.id), "a smaller dinosaur moves under the torso")
+    local stoppedAt = adult.y
+    s.x = P.x + 50
+    D.update(.05, P, T)
+    check(adult.y == stoppedAt and adult.still, "the chase stays over after the herd passes")
+
+    s.x, s.y, s.t, s.dir = P.x, P.y + 10, 0, -1
+    runner.x, runner.y = s.x - 212 / 32, s.y - 145 / 32
+    x = runner.x
+    D.update(.05, P, T)
+    check(runner.x == x, "a smaller dinosaur waits at a planted foot")
+    s.t = Config.sauropod.frameTime * 8
+    D.update(.05, P, T)
+    check(runner.x > x, "a smaller dinosaur resumes as the foot lifts")
+end
 
 io.write("ankylosaurus pursuit ignores the player's brake\n")
 startFresh()
@@ -876,6 +1102,24 @@ step(.05, { mount = true })
 check(M.current.key == "pter" and M.mountCount == mountsS + 1, "进圈按 K 即换乘")
 
 io.write("deinonychus: mounted feather fan and hostile volley\n")
+do
+    startFresh()
+    Game.debugSpawnMount("dein", P.x, P.y + 2.2)
+    step(.02, { mount = true, stop = true })
+    steps(5, Config.player.deinFrameTime)
+    local mount = Data.mounts.dein
+    local seen = {}
+    check(#mount.jump == 8, "the wing spread spans eight poses")
+    step(.02, { skill = true, stop = true })
+    -- Mount skills start after the player update. Sample each pose halfway through.
+    step(mount.jumpDur / (#mount.jump * 2), { stop = true })
+    for i, pose in ipairs(mount.jump) do
+        check(P.spriteName == pose and not seen[pose], "braking mid-jump reaches distinct wing pose " .. i)
+        seen[pose] = true
+        steps(2, mount.jumpDur / (#mount.jump * 2), { stop = true })
+    end
+    check(P.airborneT == 0 and P.spriteName == mount.run[6], "landing resumes the paused stride")
+end
 startFresh()
 local dd = Game.debugGetDinos()
 Game.debugSpawnMount("dein", P.x, P.y + 2.2)

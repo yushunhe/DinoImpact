@@ -42,15 +42,65 @@ D.items = {
 
 -- ---------------------------------------------------------------- enemies
 -- def: arrows needed (0 = cannot be shot).  contact: how it hurts the player.
-local compsRun = { "mount_comps_run0", "mount_comps_run1" }
-local trikeRun = { "mount_trike_run0", "mount_trike_run1" }
-local ankyloRun = { "mount_ankylo_run0", "mount_ankylo_run1" }
-local trexChase = { "enemy_trex", "enemy_trex_run1" }
-local paraRun = { "mount_para_run0", "mount_para_run1" }
-local paraBabyRun = { "enemy_para_baby", "enemy_para_baby_run1" }
-local deinRun = { "mount_dein_run0", "mount_dein_run1" }
+-- The two original poses sit half a cycle apart. Some enemy sprites use
+-- the bare species name for their first pose.
+local function eightPoses(prefix, frameTime, first)
+    return {
+        frameTime = frameTime,
+        first or prefix .. "0", prefix .. "0a", prefix .. "0b", prefix .. "0c",
+        prefix .. "1", prefix .. "1a", prefix .. "1b", prefix .. "1c",
+    }
+end
+
+local compsRun = eightPoses("mount_comps_run", Config.player.compsFrameTime)
+local trikeRun = eightPoses("mount_trike_run", Config.player.trikeFrameTime)
+local ankyloRun = eightPoses("mount_ankylo_run", Config.player.ankyloFrameTime)
+local trexChase = eightPoses("enemy_trex_run", Config.player.trexChaseFrameTime, "enemy_trex")
+local trexRun = eightPoses("mount_trex_run", Config.player.trexFrameTime)
+local paraRun = eightPoses("mount_para_run", Config.player.paraFrameTime)
+local paraBabyRun = eightPoses("enemy_para_baby_run", Config.player.chickFrameTime, "enemy_para_baby")
+local deinRun = eightPoses("mount_dein_run", Config.player.deinFrameTime)
+local deinJump = eightPoses("mount_dein_jump")
 local deinFire = { "mount_dein_fire0", "mount_dein_fire1" }
-local pterFlight = { "mount_pter_fly0", "mount_pter_fly1" }
+local pterFlight = eightPoses("mount_pter_fly", Config.player.wingFrameTime)
+
+-- Left-facing foot ellipses {x, y, rx, ry} relative to the torso, Y up.
+-- The advancing foot swings out while the other stays closer to the body.
+local frontA = { {-120, 145, 52, 35}, {-212, -145, 66, 41} }
+local frontB = { {-212, 145, 66, 41}, {-120, -145, 52, 35} }
+local hindA = { {228, 155, 54, 35}, {96, -165, 62, 33} }
+local hindB = { {96, 165, 62, 33}, {228, -155, 54, 35} }
+local frontStep = {
+    { {-138, 153, 52, 35}, {-194, -142, 66, 41} },
+    { {-166, 157, 52, 35}, {-166, -141, 66, 41} },
+    { {-194, 153, 66, 41}, {-138, -142, 52, 35} },
+}
+local hindStep = {
+    { {202, 165, 54, 35}, {122, -160, 62, 33} },
+    { {162, 172, 54, 35}, {162, -156, 62, 33} },
+    { {122, 171, 62, 33}, {202, -154, 54, 35} },
+}
+local sauropodWalk = {}
+local function addPose(name, front, hind)
+    sauropodWalk[#sauropodWalk + 1] = {
+        sprite = "enemy_sauropod_walk" .. name,
+        feet = { front[1], front[2], hind[1], hind[2] },
+    }
+end
+local function oppositeStep(pair)
+    local a, b = pair[1], pair[2]
+    return { {b[1], -b[2], b[3], b[4]}, {a[1], -a[2], a[3], a[4]} }
+end
+local suffixes = { "a", "b", "c" }
+addPose("1", frontA, hindA)
+for i, suffix in ipairs(suffixes) do addPose("1" .. suffix, frontA, hindStep[i]) end
+addPose("2", frontA, hindB)
+for i, suffix in ipairs(suffixes) do addPose("2" .. suffix, frontStep[i], hindB) end
+addPose("4", frontB, hindB)
+for i, suffix in ipairs(suffixes) do addPose("4" .. suffix, frontB, oppositeStep(hindStep[i])) end
+addPose("3", frontB, hindA)
+for i, suffix in ipairs(suffixes) do addPose("3" .. suffix, oppositeStep(frontStep[i]), hindA) end
+
 D.enemies = {
     comps = {
         label = "ORNITHOMIMUS", sprite = compsRun[1], run = compsRun, radius = .55, def = 1,
@@ -87,7 +137,9 @@ D.enemies = {
         contact = "hit",
     },
     sauropod = {
-        label = "SAUROPOD", sprite = "enemy_sauropod", radius = 1.2, def = 0,
+        label = "SAUROPOD", sprite = sauropodWalk[1].sprite, walk = sauropodWalk,
+        ppu = 48, radius = 0, def = 0,
+        headX = -972, tailX = 1187, bodyHalfHeight = 135,
         contact = "lethal",
         crosses = true,
     },
@@ -138,7 +190,7 @@ D.mounts = {
         label = "T-REX HATCHLING", speedMul = 1.00, uses = 5, def = 3,
         riderSeat = .27, artistPose = true,
         active = "jump", passive = "devour",
-        run = { "mount_trex_run0", "mount_trex_run1" },
+        run = trexRun, jump = eightPoses("mount_trex_jump"),
         idle = "mount_trex_run0", sleep = "mount_trex_sleep",
         jumpDur = .7, devourR = 1.7,
     },
@@ -147,7 +199,7 @@ D.mounts = {
         riderSeat = .70, artistPose = true,
         active = "jump", featherShot = true,
         run = deinRun, fire = deinFire,
-        jump = { "mount_dein_jump0", "mount_dein_jump1" },
+        jump = deinJump,
         idle = "mount_dein_run0", sleep = "mount_dein_sleep",
         jumpDur = .7,
     },
@@ -162,7 +214,8 @@ D.mounts = {
         label = "PTERANODON", speedMul = 1.05, uses = 1, def = 1,
         riderSeat = .32, artistPose = true,
         active = "fly", passive = nil,
-        run = { "mount_pter_run0", "mount_pter_run1" }, fly = pterFlight,
+        run = eightPoses("mount_pter_run", Config.player.pterFrameTime), fly = pterFlight,
+        unfold = { "mount_pter_fly_open0", "mount_pter_fly_open1" },
         idle = "mount_pter_run0", sleep = "mount_pter_sleep",
         flyDur = 4.5,                         -- 1113：滞空加长
     },

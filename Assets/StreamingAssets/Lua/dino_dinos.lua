@@ -2,7 +2,7 @@
 --
 -- Every behaviour from the design doc, kept data-driven through dino_data.
 -- The module owns: enemy entities, arrow projectiles, feathers, poop,
--- sauropod footsteps and the T-Rex chase. The track director calls
+-- sauropod crossings and the T-Rex chase. The track director calls
 -- Dino.spawnEvent() to start an event; Game calls Dino.update(dt, P, T).
 local Config = require("dino_config")
 local Data = require("dino_data")
@@ -10,12 +10,12 @@ local U = require("util")
 local fx = require("fx")
 
 local E = Config.effects
-local FLOCK_ORDER = 300
+local OVERHEAD_ORDER = 300
 
 local Dino = {
     enemies = {},     -- nuisance dinos
     shots = {},       -- arrows and mounted feather shots
-    their = {},       -- enemy projectiles (feathers, poop, stomps)
+    their = {},       -- enemy projectiles (feathers, poop)
     kills = 0,
 }
 
@@ -69,15 +69,6 @@ local function removeAt(list, i)
             spot.sid = nil
         end
     end
-    if it.legs then
-        for i = 1, #it.legs do
-            local leg = it.legs[i]
-            if leg.sid and Host.entity.exists(leg.sid) then
-                Host.entity.kill(leg.sid)
-            end
-            leg.sid = nil
-        end
-    end
     table.remove(list, i)
 end
 
@@ -124,6 +115,57 @@ local function blockingAt(T, x, y)
         end
     end
     return false
+end
+
+-- The sprite and the feet share a torso pivot. Work in the original
+-- left-facing drawing so a horizontal flip mirrors all four contacts.
+local saur = Data.enemies.sauropod
+local crossing = Config.sauropod
+local function sauropodLocal(e, x, y)
+    local pixels = saur.ppu / Config.dinoScale
+    return (x - e.x) * -e.dir * pixels, (y - e.y) * pixels
+end
+
+local function underFoot(pose, x, y)
+    for _, foot in ipairs(pose.feet) do
+        local dx, dy = (x - foot[1]) / foot[3], (y - foot[2]) / foot[4]
+        if dx * dx + dy * dy <= 1 then return true end
+    end
+    return false
+end
+
+-- Only an adult in pursuit is too tall to pass beneath the neck or tail.
+local function blockedByHerd(herd, x, y, tall)
+    if not herd then return false end
+    for _, e in ipairs(herd) do
+        local dx, dy = sauropodLocal(e, x, y)
+        if underFoot(e.pose, dx, dy) then return true end
+        if tall and dx >= saur.headX and dx <= saur.tailX and math.abs(dy) <= saur.bodyHalfHeight then
+            return true
+        end
+    end
+    return false
+end
+
+local function walkSauropod(e, dt, P)
+    e.t = e.t + dt
+    e.x = e.x + e.dir * crossing.speed * dt
+    moveEnt(e)
+    Host.entity.setOrder(e.id, OVERHEAD_ORDER)
+    local pose = e.walk[1 + math.floor(e.t / crossing.frameTime) % #e.walk]
+    if e.pose ~= pose then
+        e.pose = pose
+        Host.entity.setSprite(e.id, pose.sprite)
+    end
+
+    local x, y = sauropodLocal(e, P.x, P.y)
+    if P.alive and P.flyT <= 0 and underFoot(pose, x, y) then
+        P:hurt(true, "Stomped flat by a passing sauropod.")
+    end
+    -- Keep the rider and nearby ground hazards legible through the body.
+    local edge = math.max(math.abs(y) - saur.bodyHalfHeight, saur.headX - x, x - saur.tailX)
+    local fade = U.clamp01(edge * Config.dinoScale / saur.ppu / crossing.fadeDistance)
+    Host.entity.setColor(e.id, P.flyT > 0 and 1 or U.lerp(crossing.underAlpha, 1, fade))
 end
 
 -- ------------------------------------------------------------------ spawns
@@ -244,16 +286,38 @@ function Dino.spawnEvent(kind, P, y)
         end
 
     elseif kind == "sauropod" then
-        -- 路过蜥脚类（1113 重做）：巨大身影在前方横向穿过、只露腿；
-        -- 三只巨脚横向铺满战场，留出窄缝；影子前摇后踩下，踩到即死
-        local dir = U.chance(.5) and 1 or -1
-        add(Dino.enemies, kind, P.x - dir * 18, P.y + 10, .1, {
-            sprite = def.sprite, walk = true, dir = dir,
-            legs = {}, stepT = .1, speed = 3.4 + r(),
-        })
-        fx.shake(.25, .6)
+        for _, e in ipairs(Dino.enemies) do
+            if e.ptero or e.walk then return end
+        end
+        for _, shot in ipairs(Dino.their) do
+            if shot.kind == "poop" then return end
+        end
+
+        local count = r(1, crossing.maxHerd)
+        local firstY = math.max(y, P.y + crossing.minAhead)
+        if count > 1 and U.chance(crossing.compsChance) then
+            Dino.spawnEvent("comps", P, firstY + crossing.rowGap * .5)
+        end
+        -- Place the torso near the predicted lane at arrival. Once spawned
+        -- it walks on its own even when the player brakes or changes lanes.
+        for row = count - 1, 0, -1 do
+            local dir = U.chance(.5) and 1 or -1
+            local cy = firstY + row * crossing.rowGap
+            local travel = (cy - P.y) / P.cruiseSpeed() * crossing.speed
+            local cx = P:futureX(cy) - dir * travel + (r() * 2 - 1) * crossing.staggerX
+            local phase = r(1, #def.walk)
+            local pose = def.walk[phase]
+            local e = add(Dino.enemies, kind, cx, cy, def.radius, {
+                sprite = pose.sprite, def = def.def, walk = def.walk, dir = dir,
+                pose = pose, t = (phase - 1) * crossing.frameTime,
+            })
+            Host.entity.setFlip(e.id, dir > 0, false)
+        end
 
     elseif kind == "ptero" then
+        for _, e in ipairs(Dino.enemies) do
+            if e.walk then return end
+        end
         -- 拉屎翼龙：整片战场排好落点，但按行列错峰前摇、落下。
         local c = Config.ptero
         local bombs = {}
@@ -426,13 +490,37 @@ function Dino.update(dt, P, T)
         if dead then removeAt(Dino.shots, i) else i = i + 1 end
     end
 
+    -- Advance all four contacts before checking any other dinosaur,
+    -- independent of whether the chase or the crossing spawned first.
+    local herd
+    for j = #Dino.enemies, 1, -1 do
+        local e = Dino.enemies[j]
+        if e.walk then
+            -- Later rows can start beyond the regular forward cull,
+            -- and the tail remains visible long after the torso exits.
+            if e.y < cull or math.abs(e.x - P.x) >
+                Config.world.cullX + saur.tailX * Config.dinoScale / saur.ppu then
+                removeAt(Dino.enemies, j)
+            else
+                walkSauropod(e, dt, P)
+                herd = herd or {}
+                herd[#herd + 1] = e
+            end
+        end
+    end
+
     -- enemies ----------------------------------------------------------
     i = 1
     while i <= #Dino.enemies do
         local e = Dino.enemies[i]
-        e.t = e.t + dt
+        local oldX, oldY = e.x, e.y
         local gone = e.y < cull or e.y > P.y + Config.spawn.ahead + 16
             or math.abs(e.x - P.x) > Config.world.cullX
+        if e.walk then
+            i = i + 1
+            goto continue
+        end
+        e.t = e.t + dt
 
         if e.baby and not e.charge and P.alive
             and U.dist2(e.x, e.y, P.x, P.y) < Config.para.babyTriggerRadius ^ 2 then
@@ -442,62 +530,15 @@ function Dino.update(dt, P, T)
             Host.entity.setRot(e.id, 0, 0, e.vy > 0 and 0 or 180)
         end
 
-        if e.walk then
-            -- 蜥脚类横穿；脚落在玩家预测路线上（刹车停住也照样被瞄准）
-            e.x = e.x + e.speed * e.dir * dt
-            e.stepT = e.stepT - dt
-            if e.stepT <= 0 then
-                local c = Config.sauropod
-                e.steps = (e.steps or 0) + 1
-                if e.steps <= c.maxSteps then
-                    local slot = e.steps
-                    local ly = P.y + c.lead + (slot - 1) * c.rowGap
-                    local lx = P.x + (c.footOffsetsX[slot] or 0) * e.dir
-                    local leg = {
-                        x = lx, y = ly, phase = 0, r = c.footRadius,
-                        sid = Host.entity.new("footprint", lx, ly, .3),
-                    }
-                    table.insert(e.legs, leg)
-                    Host.entity.setScale(leg.sid, c.shadowScale[1], c.shadowScale[2], 1)
-                    e.stepT = c.stepInterval
-                else
-                    e.stepT = 1e9
-                end
-            end
-            for _, leg in ipairs(e.legs) do
-                leg.phase = leg.phase + dt
-                if leg.phase > .55 and not leg.stomped then
-                    leg.stomped = true
-                    if leg.sid and Host.entity.exists(leg.sid) then
-                        local c = Config.sauropod
-                        Host.entity.setScale(leg.sid, c.footScale[1], c.footScale[2], 1)
-                    end
-                    fx.shake(.35, .25)
-                end
-                if leg.stomped and leg.phase < 1.0 and P.alive
-                    and P.flyT <= 0 then
-                    local dx, dy = leg.x - P.x, leg.y - P.y
-                    if dx * dx + dy * dy < leg.r * leg.r then
-                        -- 被踩到：游戏结束
-                        P:hurt(true, "Stomped flat by a passing sauropod.")
-                    end
-                end
-                if leg.phase > 1.3 and leg.sid then
-                    if Host.entity.exists(leg.sid) then Host.entity.kill(leg.sid) end
-                    leg.sid = nil
-                end
-            end
-            gone = gone or math.abs(e.x - P.x) > 20
-
-        elseif e.ptero then
+        if e.ptero then
             -- The flock shares one staggered schedule of warning shadows and drops.
             local c = Config.ptero
             e.x = e.x + e.speed * dt
             e.y = P.y + 9
             for i, bird in ipairs(e.flock) do
                 Host.entity.setPos(bird.id, e.x + bird.dx, e.y + bird.dy, -.6)
-                Host.entity.setOrder(bird.id, FLOCK_ORDER)
-                local frame = 1 + math.floor(e.t / Config.player.animRate + i * .65) % #e.run
+                Host.entity.setOrder(bird.id, OVERHEAD_ORDER)
+                local frame = 1 + math.floor(e.t / e.run.frameTime + i * .65) % #e.run
                 if bird.pose ~= e.run[frame] then
                     bird.pose = e.run[frame]
                     Host.entity.setSprite(bird.id, bird.pose)
@@ -545,7 +586,7 @@ function Dino.update(dt, P, T)
                     x = x + U.clamp((P.x - x) * 2.2, -4, 4) * dt
                 end
                 local y = e.y + P.cruiseSpeed() * speedMul * dt
-                if blockingAt(T, x, y + 1) then
+                if blockingAt(T, x, y + 1) or blockedByHerd(herd, x, y + 1, true) then
                     e.still = true
                     fx.event("impact", e.x, e.y + 1, 1.2)
                     fx.shake(.25, .3)
@@ -623,9 +664,14 @@ function Dino.update(dt, P, T)
             if e.vy then e.y = e.y + e.vy * dt end
         end
 
+        -- Smaller ground dinosaurs wait only until the foot moves away.
+        if herd and not e.chase and not e.still and blockedByHerd(herd, e.x, e.y) then
+            e.x, e.y = oldX, oldY
+        end
         if e.run and not e.still then
             local poses = e.fireFrame and Data.enemies[e.kind].fire or e.run
-            local frame = e.fireFrame or (1 + math.floor(e.t / Config.player.animRate) % #poses)
+            local rate = poses.frameTime or Config.player.animRate
+            local frame = e.fireFrame or (1 + math.floor(e.t / rate) % #poses)
             if poses[frame] ~= e.pose then
                 e.pose = poses[frame]
                 Host.entity.setSprite(e.id, e.pose)
@@ -633,14 +679,14 @@ function Dino.update(dt, P, T)
         end
         if e.ptero then
             moveEnt(e, -.6)
-            Host.entity.setOrder(e.id, FLOCK_ORDER)
-        elseif e.walk or not gone then
+            Host.entity.setOrder(e.id, OVERHEAD_ORDER)
+        elseif not gone then
             moveEnt(e)
         end
 
-        -- contact damage (chase/walk/ptero handled above; sleepMount = 睡着的
+        -- contact damage (chase/ptero handled above; sleepMount = 睡着的
         -- 骑乘龙，可射杀但本身无害，1113)
-        if P.alive and not gone and not e.chase and not e.walk and not e.ptero
+        if P.alive and not gone and not e.chase and not e.ptero
             and not e.sleepMount
             and P.airborneT <= 0 and P.flyT <= 0 then
             if overlaps(e, P) then

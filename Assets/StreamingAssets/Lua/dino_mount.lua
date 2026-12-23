@@ -132,7 +132,7 @@ function M.syncChicks(P, force)
     local heading = Config.heading.angleDeg[P.heading]
     local angle = heading * U.rad
     local sin, cos = math.sin(angle), math.cos(angle)
-    local stride = math.floor(P.distance / (Config.run.speed0 * Config.player.animRate))
+    local stride = math.floor(P.distance / (Config.run.speed0 * poses.frameTime))
     local behind = Config.mount.chickBehind * Config.dinoScale
     for i, chick in ipairs(M.chicks) do
         local side = (i % 2 == 1) and -1 or 1
@@ -141,7 +141,8 @@ function M.syncChicks(P, force)
         local y = P.y - across * sin - behind * cos
         Host.entity.setPos(chick, x, y, .1)
         Host.entity.setRot(chick, 0, 0, -heading)
-        Host.entity.setSprite(chick, poses[1 + (stride + i - 1) % #poses])
+        local phase = stride + (i - 1) * (#poses / 2)
+        Host.entity.setSprite(chick, poses[1 + phase % #poses])
     end
 end
 

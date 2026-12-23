@@ -381,6 +381,19 @@ function P:heal()
     if P.hp < R.hpMax then P.hp = P.hp + 1 end
 end
 
+-- A wingbeat starts after the wings open, independently of the last footfall.
+-- Reverse the opening poses on approach and lower the rider with the mount.
+local function flightPose()
+    local fly, unfold = P.spriteSet.fly, P.spriteSet.unfold
+    local elapsed = P.flyMax - P.flyT
+    local edge = math.max(0, math.min(elapsed, P.flyT)) / fly.frameTime
+    if edge < #unfold then
+        return unfold[1 + math.floor(edge)], edge / #unfold
+    end
+    local beat = math.floor(elapsed / fly.frameTime) - #unfold
+    return fly[1 + beat % #fly], 1
+end
+
 -- ------------------------------------------------------------------ update
 function P.update(dt)
     if not P.alive then return end
@@ -429,13 +442,8 @@ function P.update(dt)
     P.distance = P.distance + speed * dt
 
     local frames = P.spriteSet.run
-    if P.flyT > 0 and P.spriteSet.fly then
-        frames = P.spriteSet.fly
-    elseif P.airborneT > 0 and P.spriteSet.jump then
-        frames = P.spriteSet.jump
-    end
-    if speed > .1 or P.flyT > 0 then
-        local rate = Config.player.animRate
+    if speed > .1 and P.flyT <= 0 then
+        local rate = frames.frameTime or Config.player.animRate
         P.animT = P.animT + dt
         local advance = math.floor(P.animT / rate)
         P.animT = P.animT % rate
@@ -462,19 +470,27 @@ function P.update(dt)
     local flying = P.flyT > 0
     local air = math.max(P.airborneT, P.flyT)
     local airScale = 1
+    local lift = air > 0 and 1 or 0
+    local pose = frames[1 + P.frame % #frames]
     if air > 0 then
         if flying then
-            airScale = Config.mount.flightScale
+            if P.spriteSet.fly then pose, lift = flightPose() end
+            airScale = 1 + (Config.mount.flightScale - 1) * lift
         else
-            local prog = 1 - P.airborneT / math.max(.001, P.airMax)
-            airScale = 1 + .45 * math.sin(math.pi * U.clamp01(prog))
+            local prog = U.clamp01(1 - P.airborneT / math.max(.001, P.airMax))
+            airScale = 1 + .45 * math.sin(math.pi * prog)
+            -- Play takeoff through landing once, even when braking in the air.
+            local jump = P.spriteSet.jump
+            if jump then
+                pose = jump[math.min(#jump, 1 + math.floor(prog * #jump))]
+            end
         end
     end
-    local mountY = P.y + (air > 0 and .5 or 0)
+    local mountY = P.y + .5 * lift
     local scale = groundScale() * airScale
     local fireFrame
     tilt, fireFrame = Dino.stepTailWhip(P, dt, P.x, mountY, scale, tilt, false)
-    setSprite(fireFrame and P.spriteSet.fire[fireFrame] or frames[1 + P.frame % #frames])
+    setSprite(fireFrame and P.spriteSet.fire[fireFrame] or pose)
     -- Only a grounded stun flashes, and the mount and rider flash together.
     local blink = P.invulnT > 0 and P.stunned and air <= 0
     local visible = not blink or math.floor(Host.time() / R.blinkRate) % 2 == 0

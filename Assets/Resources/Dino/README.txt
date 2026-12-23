@@ -44,25 +44,56 @@ Import at 32 pixels per unit with Point filtering and a saddle pivot at (0.5, 0.
 Rebuild the artist's Ornithomimus (mount_comps_*), Triceratops (mount_trike_*)
 and Ankylosaurus (mount_ankylo_*) with `python tools/art/make_mount_poses.py`
 (Pillow). The transparent originals live in tools/art/dinosaur-poses/.
-Each pair shares a fixed crop and alternates during mounted and wild movement.
-ornithomimus-plumage.png is the detailed Ornithomimus adaptation.
-The two sanjiaolong drawings supply the Triceratops poses. The shaded
-adaptation supplies skin colors. Resting poses close
+Wild and ridden dinosaurs share the same fixed-crop running poses.
+ornithomimus-plumage.png supplies the Ornithomimus body and tail. The
+exporter layers the overhead head in comps-head.txt and the claw poses
+in comps-feet.txt over an eight-frame stride. The legs run four frames
+apart. The same head uses a closed-eye palette for sleep.
+The two sanjiaolong drawings supply the Triceratops body poses. Each block
+in trike-front-feet.txt and trike-hind-feet.txt draws one left foot in the
+eight-frame cycle (0, 0a, 0b, 0c, 1, 1a, 1b, 1c). The exporter mirrors the
+feet for the right side and offsets diagonal pairs by half a cycle.
+The shaded adaptation supplies skin colors. Resting poses close
 the eyes on the same registered body. Import at 64 pixels per unit, Point,
 uncompressed, pivot (0.5, 0.40). Each swap point measures the scaled sprite
 in Unity to set its ring diameter, interaction radius and marker height.
 
 The same exporter registers the Deinonychus (mount_dein_*) frames from the
 original chilong poses and applies the blue palette from dein-blue-palette.png.
-The jump frames spread both small wings, and dein-tail-whip.png supplies
-the coil and release.
+The two sets of eight poses share the claws in dein-talons.txt. The running
+cycle alternates the legs and trails the tail fan behind the hips. The jump
+tracks time in the air, spreading the wings and drawing up both feet.
+dein-tail-whip.png supplies the coil and release.
 Feathers leave the extended tail along local +X.
 
-The short-down sprites in this folder use the artist's yilong poses and
-Assets/Art/yazuilong+baolong.zip as references. Import mount_pter_* and
+The same command calls ground_strides.py for the T-Rex chase, hatchling
+run and jump, Parasaurolophus family and Ankylosaurus. The trex-* and
+para-* key drawings in tools/art/dinosaur-poses/ preserve the painted
+adaptations of Assets/Art/yazuilong+baolong.zip. The first frames of
+the adult chase and wild chicks use enemy_trex and enemy_para_baby.
+The exporter also calls pterosaur.py. Keep the five painted keys in
+tools/art/dinosaur-poses/ (pter-down, pter-flight, pter-folded, pter-step,
+pter-rest). The flight cycle keeps both original extremes and adds six
+inbetweens. On the ground, the folded wing finger pivots around the wrist
+in all eight poses. The forearm and web follow the wrist while the shoulder
+stays aligned with the chest.
+The mount uses fly_open0 and fly_open1 in reverse on landing. Wild flocks
+share the flight loop with staggered wingbeats. Import mount_pter_* and
 mount_trex_* at 64 pixels per unit, mount_para_* and enemy_trex* at 96,
 and enemy_para_baby* at 192. These ratios preserve world size across
 poses. Use Point filtering, no compression and a (0.5, 0.40) pivot.
+
+Rebuild the 16 enemy_sauropod_walk*.png frames with
+node tools/art/make_sauropod.mjs (Node and ImageMagick 7). The source in
+tools/art/dinosaur-poses/sauropod.png is a repaint of xijiao1.png from
+xijiaolong.zip. The exporter moves one pair of feet at a time and lets the
+tail follow the hips. The four keys play in order 1, 2, 4, 3. Each key is
+followed by its a, b and c inbetweens, including the return from 3 to 1.
+Keep the trimmed 2560x480 canvas, Point
+filtering, 4096 max size, no compression, 48 pixels per unit and the torso
+pivot (0.4375, 0.5). dino_data.lua pairs each pose with four foot ellipses in
+source pixels. dino_dinos.lua mirrors both the art and contacts for travel
+to the right. Tune speed, cadence, herd size and fading in C.sauropod.
 
 Current vegetation set
 ----------------------
