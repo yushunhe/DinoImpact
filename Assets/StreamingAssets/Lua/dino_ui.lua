@@ -1,17 +1,16 @@
 -- All HUD and menus are built from Lua through Host.ui.
 -- Animation is driven by fx.lua (easing + tweens); keyboard navigation is
 -- handled here so every screen can be driven without a mouse.
--- HUD follows the design doc's screen sketch (1.2.2 / 2): hearts + stats on
--- the left, mount portrait (as text) and arrows on the right.
+-- HUD follows the design sketch in section 2, with live mount and ammo badges.
 local Config = require("dino_config")
 local Data = require("dino_data")
+local Dino = require("dino_dinos")
 local U = require("util")
 local I = require("input")
 local fx = require("fx")
 
 local C = Config.colors
 local R = Config.run
-local A = Config.arrow
 local UI = {
     onAction = nil,
     cache = {},
@@ -22,10 +21,7 @@ local UI = {
     screen = nil,
     index = 1,
     lastEggs = 0,
-    lastKills = 0,
     lastMounts = 0,
-    lastArrows = A.max,
-    lastHp = R.hpStart,
     titleT = 0,
     displayT = 0,
     fade = { a = 0, color = C.ink },
@@ -128,36 +124,52 @@ end
 
 -- ------------------------------------------------------------------ init
 
-function UI.init()
-    -- HUD -------------------------------------------------------------------
-    -- 排布照 1113 反馈末页"游戏界面"草图：三心顶部居中；左列四块数据牌
-    -- （距离/蛋/击杀/驾驭）；右上箭支牌；右侧骑乘徽记（头像位+技能次数）。
-    -- 草图里的图标先以文字牌占位，真实图标美术后续替换。
-    local function tile(name, x, y, w, h) Host.ui.panel(name, x, y, w, h, C.panel) end
-    Host.ui.label("hud_hearts", "", .5, .055, 34, C.heart, "center")
-    tile("hud_t_distance", .085, .185, 230, 62)
-    tile("hud_t_eggs",     .085, .265, 230, 62)
-    tile("hud_t_kills",    .085, .345, 230, 62)
-    tile("hud_t_mounts",   .085, .425, 230, 62)
-    Host.ui.label("hud_distance", "0 m", .085, .185, 24, C.white, "center")
-    Host.ui.label("hud_eggs", "EGGS 0", .085, .265, 20, C.accent, "center")
-    Host.ui.label("hud_kills", "KILLS 0", .085, .345, 20, C.accent2, "center")
-    Host.ui.label("hud_mounts", "MOUNTS 0", .085, .425, 20, C.gold, "center")
-    tile("hud_t_arrows", .915, .185, 230, 62)
-    tile("hud_t_mount",  .915, .318, 230, 132)
-    Host.ui.label("hud_arrows", "", .915, .185, 26, C.white, "center")
-    Host.ui.label("hud_mount", "", .915, .288, 22, C.accent2, "center")
-    Host.ui.label("hud_uses", "x0", .915, .352, 28, C.accent, "center")
-    -- mount prompt (1.2.7): just under the hearts, centre
-    Host.ui.label("hud_prompt", "", .5, .125, 26, C.buttonHi, "center")
-    Host.ui.label("hud_hint", "A/D STEER   W CENTER   S STOP   J SHOOT   K MOUNT   SPACE SKILL", .5, .955, 16, C.muted, "center")
+-- Keep the icon and number on a common anchor so they stay registered on
+-- different aspect ratios. Offsets and sizes are in the 1920x1080 canvas.
+local function buildHud()
+    local function place(name, dx, dy)
+        Host.ui.setOffset(name, dx, dy)
+        table.insert(UI.hudNames, name)
+    end
+    local function icon(name, sprite, anchor, dx, dy, w, h)
+        Host.ui.icon(name, "Hud/" .. sprite, anchor, 0, w, h)
+        place(name, dx, dy)
+    end
+    local function number(name, anchor, dx, dy, size)
+        Host.ui.label(name, "", anchor, 0, size, C.white, "center")
+        place(name, dx, dy)
+    end
+
+    for i = 1, R.hpMax do
+        local dx = (i - (R.hpMax + 1) / 2) * 68
+        icon("hud_heart_" .. i, "empty", .5, dx, 60, 64, 64)
+    end
+
+    for i, stat in ipairs({ "distance", "eggs", "kills", "mounts" }) do
+        local dy = 164 + (i - 1) * 92
+        icon("hud_t_" .. stat, stat, 0, 156, dy, 240, 80)
+        number("hud_" .. stat, 0, 188, dy - 2, 34)
+    end
+
+    local function badge(name, sprite, counter, dy)
+        icon(name, sprite, 1, -136, dy, 176, 176)
+        icon(counter .. "_frame", "counter", 1, -72, dy + 56, 64, 64)
+        number(counter, 1, -72, dy + 54, 44)
+    end
+    badge("hud_quiver", "arrows_3", "hud_arrows", 192)
+    badge("hud_mount", "comps", "hud_uses", 400)
+
+    Host.ui.icon("hud_prompt_bg", "Hud/ribbon", .5, .125, 648, 42)
+    Host.ui.label("hud_prompt", "", .5, .125, 24, C.buttonHi, "center")
+    Host.ui.icon("hud_hint_bg", "Hud/ribbon", .5, .95, 864, 56)
+    Host.ui.label("hud_hint", "", .5, .95, 20, C.white, "center")
     Host.ui.label("hud_toast", "", .5, .24, 40, C.accent, "center")
-    UI.hudNames = {
-        "hud_hearts", "hud_distance", "hud_eggs", "hud_kills", "hud_mounts",
-        "hud_arrows", "hud_mount", "hud_uses", "hud_prompt", "hud_hint",
-        "hud_t_distance", "hud_t_eggs", "hud_t_kills", "hud_t_mounts",
-        "hud_t_arrows", "hud_t_mount",
-    }
+    table.insert(UI.hudNames, "hud_hint_bg")
+    table.insert(UI.hudNames, "hud_hint")
+end
+
+function UI.init()
+    buildHud()
 
     -- Title -----------------------------------------------------------------
     Host.ui.backdrop("menu_bg", "Dino/title_cover", C.ink)
@@ -217,8 +229,6 @@ function UI.init()
     UI.showPause(false)
     UI.showResults(false)
     UI.showMenu(true)
-    Host.ui.show("hud_toast", false)
-    Host.ui.show("hud_prompt", false)
     UI.fade.a = 0
     applyFade()
     Host.ui.setVignette(false)
@@ -261,9 +271,15 @@ function UI.showMenu(v)
     if v then setActive("menu") end
 end
 
+local function showPrompt(visible)
+    Host.ui.show("hud_prompt", visible)
+    Host.ui.show("hud_prompt_bg", visible)
+end
+
 function UI.showHud(v)
     showAll(UI.hudNames, v)
-    if v then setActive(nil) end
+    showPrompt(v and UI.cache.hud_prompt ~= nil)
+    if v then setActive(nil) else Host.ui.show("hud_toast", false) end
 end
 
 function UI.showPause(v)
@@ -313,15 +329,12 @@ end
 
 function UI.resetRun()
     UI.cache = {}
-    UI.lastEggs, UI.lastKills, UI.lastMounts = 0, 0, 0
-    UI.lastArrows, UI.lastHp = A.max, R.hpStart
+    UI.lastEggs, UI.lastMounts = 0, 0
     UI.showMenu(false)
     UI.showPause(false)
     UI.showResults(false)
     UI.showHud(true)
-    setActive(nil)
     Host.ui.show("hud_toast", false)
-    Host.ui.show("hud_prompt", false)
     Host.ui.setVignette(false)
     UI.transitionIn(.35)
     fx.sound("gate", .8)
@@ -343,58 +356,77 @@ local function showToast(text)
         end)
 end
 
+local function setCounter(name, count)
+    local value = tostring(count)
+    if UI.cache[name] == value then return false end
+    if UI.cache[name] then popLabel(name, 1.25, .16) end
+    setText(name, value)
+    Host.ui.setColor(name, count > 0 and C.white or C.red)
+    return true
+end
+
+local function keyHint(key, action)
+    return "<color=" .. C.gold .. ">" .. key .. "</color> " .. action
+end
+
+local controls = table.concat({
+    keyHint("A/D", "STEER"), keyHint("W", "CENTER"), keyHint("S", "STOP"),
+    keyHint("J", "SHOOT"), keyHint("K", "MOUNT"),
+}, "   ")
+
 function UI.updateHud(P, Mount)
     local distance = math.floor(P.distance + .5)
-    local score = distance + P.eggs * Config.spawn.eggValue
-
-    setText("hud_distance", U.comma(distance) .. " m")
-    setText("hud_eggs", "EGGS " .. tostring(P.eggs))
-    setText("hud_kills", "KILLS " .. tostring(Mount and require("dino_dinos").kills or 0))
-
-    -- hearts: full + lost (1.2.2)
-    local hearts = ""
-    for i = 1, R.hpMax do
-        hearts = hearts .. (i <= P.hp and "♥ " or "♡ ")
+    if UI.cache.distance ~= distance then
+        local text = U.comma(distance) .. " m"
+        -- Leave space for the footprint as more digits and separators appear.
+        if not UI.cache.hud_distance or #text ~= #UI.cache.hud_distance then
+            Host.ui.setSize("hud_distance", math.min(34, math.floor(238 / #text)))
+        end
+        setText("hud_distance", text)
+        UI.cache.distance = distance
     end
-    setText("hud_hearts", hearts)
-    if P.hp < UI.lastHp then
-        UI.lastHp = P.hp
-        popLabel("hud_hearts", 1.6, .3)
-        UI.flash(C.red, .25)
-    elseif P.hp > UI.lastHp then
-        UI.lastHp = P.hp
-        popLabel("hud_hearts", 1.3, .2)
-    end
+    setText("hud_eggs", tostring(P.eggs))
+    setText("hud_kills", tostring(Dino.kills))
 
-    -- arrow inventory (1.2.3)
-    local arrows = ""
-    for i = 1, A.max do
-        arrows = arrows .. (i <= P.arrows and "➳ " or "- ")
-    end
-    setText("hud_arrows", arrows)
-    if P.arrows < UI.lastArrows then
-        popLabel("hud_arrows", 1.35, .12)
-        UI.lastArrows = P.arrows
-    elseif P.arrows > UI.lastArrows then
-        UI.lastArrows = P.arrows
+    if UI.cache.hp ~= P.hp then
+        for i = 1, R.hpMax do
+            local name = "hud_heart_" .. i
+            local full = i <= P.hp
+            if UI.cache.hp == nil or full ~= (i <= UI.cache.hp) then
+                Host.ui.setIcon(name, full and "Hud/heart" or "Hud/empty")
+                if UI.cache.hp then popLabel(name, 1.25, .2) end
+            end
+        end
+        if P.hp < (UI.cache.hp or R.hpStart) then UI.flash(C.red, .25) end
+        UI.cache.hp = P.hp
     end
 
-    -- current mount: portrait is a name label until real art exists
+    if setCounter("hud_arrows", P.arrows) then
+        Host.ui.setIcon("hud_quiver", "Hud/arrows_" .. math.min(3, P.arrows))
+    end
     if Mount then
-        local info = Mount.info()
-        setText("hud_mount", info.label)
-        setText("hud_uses", "x" .. tostring(info.uses))
+        local info = Mount.current
+        if UI.cache.mount ~= info.key then
+            Host.ui.setIcon("hud_mount", "Hud/" .. info.key)
+            if UI.cache.mount then popLabel("hud_mount", 1.12, .2) end
+            UI.cache.mount = info.key
+            local d = Data.mounts[info.key]
+            local skill = d.active and keyHint("SPACE", string.upper(d.active)) or keyHint("AUTO", "SHIELD")
+            setText("hud_hint", controls .. "   " .. skill)
+        end
+        setCounter("hud_uses", info.uses)
         if Mount.mountCount > UI.lastMounts then
             UI.lastMounts = Mount.mountCount
             popLabel("hud_mounts", 1.4, .2)
         end
-        setText("hud_mounts", "MOUNTS " .. tostring(Mount.mountCount))
+        setText("hud_mounts", tostring(Mount.mountCount))
         -- mount prompt (1.2.7)
         if Mount.prompt then
+            if not UI.cache.hud_prompt then showPrompt(true) end
             setText("hud_prompt", "[K] MOUNT THE " .. Data.mounts[Mount.prompt.kind].label)
-            Host.ui.show("hud_prompt", true)
-        else
-            Host.ui.show("hud_prompt", false)
+        elseif UI.cache.hud_prompt then
+            UI.cache.hud_prompt = nil
+            showPrompt(false)
         end
     end
 

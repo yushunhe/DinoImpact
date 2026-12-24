@@ -72,7 +72,8 @@ check(host._debug.visible().menu_bg == false, "cover hides when the run starts")
 check(M.current.key == "comps" and Data.mounts.comps.label == "ORNITHOMIMUS",
     "default ride is an Ornithomimus (1.2.7)")
 check(P.hp == 3 and Config.run.hpMax == 5, "run starts with 3 of 5 hearts")
-check(host._debug.texts().hud_hearts == "♥ ♥ ♥ ♡ ♡ ", "HUD shows two empty starting slots")
+check(host._debug.icons().hud_heart_3 == "Hud/heart" and host._debug.icons().hud_heart_4 == "Hud/empty"
+    and host._debug.icons().hud_heart_5 == "Hud/empty", "HUD shows two empty starting slots")
 check(P.arrows == 3, "run starts with 3 stored arrows")
 Game.debugClearTrack()
 
@@ -472,10 +473,13 @@ for _ = 1, 5 do
     T.addFruit("fruit_life", P.x, P.y + 1); step(.05)
 end
 check(P.hp == 5, "life fruit fills both empty starting slots and caps at 5")
+check(host._debug.icons().hud_heart_5 == "Hud/heart", "life fruit fills the final heart icon")
 startFresh()
 M.current.uses = 0
+step(.05)
 T.addFruit("fruit_energy", P.x, P.y + 1); step(.05)
 check(M.current.uses == M.info().usesMax, "能量果实 resets the skill charges")
+check(host._debug.texts().hud_uses == "1", "energy fruit restores the number on the portrait")
 startFresh()
 local eggsBefore = P.eggs
 T.addEgg(P.x, P.y + .2); step(.05)
@@ -486,9 +490,11 @@ startFresh()
 Game.debugSpawnMount("trike", P.x + 1, P.y + 2.2)
 steps(1, .05)
 check(M.prompt ~= nil, "rope prompt shows when close and facing it")
+check(host._debug.visible().hud_prompt_bg, "the mount prompt has a visible backdrop")
 local mountsBefore = M.mountCount
 step(.05, { mount = true })
 check(M.current.key == "trike", "K swaps onto the sleeping triceratops")
+check(not host._debug.visible().hud_prompt_bg, "the prompt backdrop disappears after mounting")
 check(M.mountCount == mountsBefore + 1, "the swap counts toward the results")
 check(M.current.uses == 1, "skill charges come from the new dinosaur")
 
@@ -496,6 +502,7 @@ io.write("skills (1.2.7)\n")
 step(.05, { skill = true })
 check(P.chargeT > 0, "triceratops skill: charge")
 check(M.current.uses == 0, "the charge consumed the only use")
+check(host._debug.texts().hud_uses == "0", "the portrait badge shows the spent charge")
 step(.05, { skill = true })
 check(M.current.uses == 0, "no phantom charges")
 
@@ -652,6 +659,8 @@ local hpP = P.hp
 P.invulnT = 0; P.stunned = false
 Game.debugSpawnObstacle("rock", P.x, P.y); step(.05)
 check(M.current.uses == 1, "a hit costs a chick, not a heart")
+check(host._debug.texts().hud_uses == "1" and host._debug.texts().hud_hint:find("SHIELD"),
+    "the parasaur badge shows remaining chicks and hints at the passive shield")
 check(P.hp == hpP, "the rider keeps their hearts")
 
 io.write("wild parasaur family moves and the chicks charge\n")
@@ -1453,14 +1462,35 @@ W.update(.05, P)
 check(host.terrain.count() == patches and next(W.cells) ~= nil,
     "updating at the same position after a clear restores terrain and vegetation")
 
-io.write("HUD text\n")
+io.write("HUD icons and counters\n")
 startFresh()
-P.hp = 2; P.arrows = 1
-step(.05)
-local hearts = host._debug.texts().hud_hearts or ""
-check(hearts:find("♥"), "hearts render in the HUD")
-check((host._debug.texts().hud_arrows or ""):find("➳"), "arrow pips render")
-check((host._debug.texts().hud_mount or "") ~= "", "mount name shows (placeholder portrait)")
+do
+    local icons, texts, visible = host._debug.icons(), host._debug.texts(), host._debug.visible()
+    P.hp = 2
+    step(.05)
+    check(icons.hud_heart_2 == "Hud/heart" and icons.hud_heart_3 == "Hud/empty", "lost heart becomes an empty slot")
+    for count = 2, 0, -1 do
+        step(.05, { shoot = true })
+        check(icons.hud_quiver == "Hud/arrows_" .. count and texts.hud_arrows == tostring(count),
+            "quiver art and counter show " .. count .. " arrows after shooting")
+    end
+    steps(41, .05)
+    check(icons.hud_quiver == "Hud/arrows_1" and texts.hud_arrows == "1", "the quiver refills with the player")
+    for key, mount in pairs(Data.mounts) do
+        startFresh()
+        Game.debugSpawnMount(key, P.x, P.y + 2)
+        step(.05, { mount = true })
+        check(icons.hud_mount == "Hud/" .. key and texts.hud_uses == tostring(mount.uses)
+            and texts.hud_mounts == "1", key .. " swap updates the portrait, ability count and total mounts")
+    end
+    Game.pause()
+    check(not visible.hud_mount and not visible.hud_hint_bg and not visible.hud_heart_1, "pause hides HUD art")
+    Game.resume()
+    check(visible.hud_mount and not visible.hud_prompt_bg, "resume restores the portrait without a stale prompt")
+    startFresh()
+    check(icons.hud_mount == "Hud/comps" and icons.hud_quiver == "Hud/arrows_3"
+        and texts.hud_mounts == "0", "restart restores the default HUD")
+end
 
 io.write("lighting (global time-of-day tint, docs/lighting-plan.md)\n")
 local Light = require("dino_light")

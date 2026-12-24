@@ -175,6 +175,27 @@ namespace SurfImpact
             _entries[name] = new Entry { go = go, rt = rt, text = label, kind = "label" };
         }
 
+        public void Icon(string name, Sprite sprite, float x, float y, float w, float h)
+        {
+            DestroyEntry(name);
+            var go = new GameObject("icon_" + name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(_content, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(x, 1f - y);
+            rt.sizeDelta = new Vector2(w, h);
+            var image = go.GetComponent<Image>();
+            image.sprite = sprite;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            _entries[name] = new Entry { go = go, rt = rt, image = image, kind = "icon" };
+        }
+
+        public void SetIcon(string name, Sprite sprite)
+        {
+            if (_entries.TryGetValue(name, out Entry e) && e.kind == "icon")
+                e.image.sprite = sprite;
+        }
+
         public void Panel(string name, float x, float y, float w, float h, Color color)
         {
             DestroyEntry(name);
@@ -322,6 +343,13 @@ namespace SurfImpact
         {
             if (_entries.TryGetValue(name, out Entry e) && e.rt != null)
                 e.rt.anchorMin = e.rt.anchorMax = new Vector2(x, 1f - y);
+        }
+
+        /// <summary>Offset from the normalised anchor in 1080p pixels, positive down.</summary>
+        public void SetOffset(string name, float x, float y)
+        {
+            if (_entries.TryGetValue(name, out Entry e))
+                e.rt.anchoredPosition = new Vector2(x, -y);
         }
 
         /// <summary>Scales a widget around its pivot (used for pops and pulses).</summary>

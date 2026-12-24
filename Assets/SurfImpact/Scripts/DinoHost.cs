@@ -429,6 +429,22 @@ namespace DinoImpact
                     (int)NumArg(a, 4, 28), ColorArg(a, 5, Color.white), StrArg(a, 6, "center"));
                 return DynValue.Nil;
             }));
+            ui.Set("icon", Fn((s, a) =>
+            {
+                _ui.Icon(StrArg(a, 0, "icon"), DinoPixelArt.Get(StrArg(a, 1, "")),
+                    FArg(a, 2, .5f), FArg(a, 3, .5f), FArg(a, 4, 64), FArg(a, 5, 64));
+                return DynValue.Nil;
+            }));
+            ui.Set("setIcon", Fn((s, a) =>
+            {
+                _ui.SetIcon(StrArg(a, 0, ""), DinoPixelArt.Get(StrArg(a, 1, "")));
+                return DynValue.Nil;
+            }));
+            ui.Set("setOffset", Fn((s, a) =>
+            {
+                _ui.SetOffset(StrArg(a, 0, ""), FArg(a, 1, 0), FArg(a, 2, 0));
+                return DynValue.Nil;
+            }));
             ui.Set("backdrop", Fn((s, a) =>
             {
                 var texture = Resources.Load<Texture2D>(StrArg(a, 1, ""));

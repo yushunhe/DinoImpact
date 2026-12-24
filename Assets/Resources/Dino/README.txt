@@ -32,6 +32,13 @@ placeholder.
   ground_swamp.png   fallback tile for missing marsh pool variants
   ground_path.png    tiling dirt-path texture
 
+The in-run HUD uses transparent sprites from Hud/ with Point filtering,
+no mipmaps and no compression. Each 44×44 mount portrait is named after
+its key in dino_data.lua. Keep the lower right clear for the separate
+counter badge. The quiver uses arrows_0 through arrows_3. The 60×20 stat
+plates include the icon on the left, with room for live numbers on the
+right. Layout and state changes live in dino_ui.lua.
+
 Regenerate the grassland with `python3 tools/art/make_grassland.py` (NumPy and
 Pillow). The 1024 px texture repeats every 64 world units. Import it with
 16 pixels per unit, Point filtering and Repeat wrapping on both axes.

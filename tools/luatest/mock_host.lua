@@ -7,6 +7,7 @@ function M.new()
     local ents = {}
     local buttons = {}
     local labels = {}
+    local icons = {}
     local colors = {}
     local texts = {}
     local visible = {}
@@ -171,6 +172,12 @@ function M.new()
             texts[name] = text
             visible[name] = true
         end,
+        icon = function(name, sprite)
+            icons[name] = sprite
+            visible[name] = true
+        end,
+        setIcon = function(name, sprite) icons[name] = sprite end,
+        setOffset = noop,
         backdrop = function(name) visible[name] = true end,
         panel = function(name) visible[name] = true end,
         button = function(name, text, x, y, w, h, cb)
@@ -195,8 +202,8 @@ function M.new()
         end,
         setFade = function(a) fade = a end,
         setVignette = function(v) vignette = v end,
-        destroy = function(name) labels[name] = nil; buttons[name] = nil; visible[name] = nil end,
-        clear = function() labels = {}; buttons = {}; texts = {}; visible = {} end,
+        destroy = function(name) labels[name] = nil; icons[name] = nil; buttons[name] = nil; visible[name] = nil end,
+        clear = function() labels = {}; icons = {}; buttons = {}; texts = {}; visible = {} end,
         exists = function(name) return visible[name] ~= nil end,
     }
 
@@ -244,6 +251,7 @@ function M.new()
         lights = function() return lightSources end,
         buttons = function() return buttons end,
         labels = function() return labels end,
+        icons = function() return icons end,
         texts = function() return texts end,
         visible = function() return visible end,
         fade = function() return fade end,
