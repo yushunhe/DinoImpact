@@ -33,7 +33,7 @@ placeholder.
   ground_path.png    tiling dirt-path texture
 
 The in-run HUD uses transparent sprites from Hud/ with Point filtering,
-no mipmaps and no compression. Each 44×44 mount portrait is named after
+no mipmaps and no compression. Each 88×88 mount portrait is named after
 its key in dino_data.lua. Keep the lower right clear for the separate
 counter badge. The quiver uses arrows_0 through arrows_3. The 60×20 stat
 plates include the icon on the left, with room for live numbers on the
