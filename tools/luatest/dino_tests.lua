@@ -65,9 +65,72 @@ check(Game.state == "menu", "boots into menu")
 check(host._debug.visible().menu_bg == true, "cover visible at startup")
 check(countEntities() > 5, "scenery spawned")
 
+io.write("choose a starting dinosaur\n")
+do
+    local icons, texts, visible = host._debug.icons(), host._debug.texts(), host._debug.visible()
+    check(host._debug.click("menu_start") and Game.state == "selecting", "start opens the roster")
+    check(visible.pick_run and not visible.menu_bg and not visible.hud_mount, "selection has its own screen")
+    local run = Data.mounts.comps.run
+    check(icons.pick_run == run[1], "preview starts on the first stride")
+    step(run.frameTime * 1.1)
+    check(icons.pick_run == run[2], "preview advances without moving the rider")
+    step(run.frameTime * (#run - 1))
+    check(icons.pick_run == run[1], "preview loops through the complete stride")
+    steps(650, .05)
+    check(Game.state == "selecting" and P.distance == 0 and M.current.stamina == Config.mount.staminaSeconds,
+        "browsing longer than the stamina limit costs no time or distance")
+    step(.01, { up = true })
+    check(icons.pick_run == Data.mounts.para.run[1] and texts.pick_trigger:find("PASSIVE"),
+        "keyboard wraps to the passive shield")
+    step(.01, { down = true })
+    check(icons.pick_run == run[1], "down wraps to the first portrait")
+    host._debug.click("pick_dein")
+    step(.01, { back = true })
+    check(Game.state == "menu" and visible.menu_bg and not visible.pick_start and Game.starter == "comps",
+        "back cancels the highlighted choice")
+    for _, key in ipairs(Data.starters) do
+        local d = Data.mounts[key]
+        step(.01, { confirm = true })
+        host._debug.click("pick_" .. key)
+        check(Game.state == "selecting" and icons.pick_run == d.run[1] and texts.pick_title == d.label
+            and icons.pick_emblem == "Hud/emblem_" .. key and texts.pick_skill == d.skillName
+            and not texts.pick_desc:find("%%s") and texts.pick_uses == tostring(d.uses),
+            key .. " portrait updates the preview, skill and charges")
+        local complete = true
+        for i = 1, #d.run do
+            step(d.run.frameTime)
+            complete = complete and icons.pick_run == d.run[1 + i % #d.run]
+        end
+        check(complete, key .. " displays every stride pose once per loop at exact frame intervals")
+        step(.01, { confirm = true })
+        check(Game.state == "playing" and not visible.pick_run and P.spriteSet == d and P.mountMul == d.speedMul
+            and icons.hud_mount == "Hud/" .. key and M.current.uses == d.uses and M.mountCount == 0
+            and M.current.stamina == Config.mount.staminaSeconds and P.distance == 0,
+            key .. " starts with full stamina, correct skills and zero swaps")
+        if key == "dein" then
+            check(icons.hud_quiver == "Hud/blue_arrows_3", "starting on Deinonychus equips feathers")
+        elseif key == "para" then
+            check(#M.chicks == d.uses and P.onShield ~= nil, "starting on Parasaurolophus spawns its shields")
+            Game.debugClearTrack()
+            Game.debugSpawnMount("trike", 1, 1)
+            step(.05, { mount = true, stop = true })
+            check(M.current.key == "trike" and M.mountCount == 1, "the chosen starter can be swapped")
+            step(.05, { restart = true })
+            check(M.current.key == key and M.mountCount == 0 and #M.chicks == d.uses,
+                "restart restores the confirmed starter after a swap")
+        end
+        Game.enterMenu()
+    end
+    host._debug.click("menu_start")
+    check(texts.pick_title == Data.mounts.para.label, "reopening highlights the last confirmed starter")
+    host._debug.click("pick_back")
+    check(Game.state == "menu" and not visible.pick_run, "back button returns to the cover")
+end
+
 io.write("start run / default mount\n")
-check(host._debug.click("menu_start"), "start button works")
-check(Game.state == "playing", "click starts the run")
+host._debug.click("menu_start")
+host._debug.click("pick_comps")
+check(host._debug.click("pick_start") and Game.state == "playing", "confirm button starts the run")
 check(host._debug.visible().menu_bg == false, "cover hides when the run starts")
 check(M.current.key == "comps" and Data.mounts.comps.label == "ORNITHOMIMUS",
     "default ride is an Ornithomimus (1.2.7)")
@@ -333,8 +396,27 @@ check(D.kills == 1, "the second arrow downs it")
 
 io.write("obstacle effect classes (1.2.5)\n")
 startFresh()
-Game.debugSpawnObstacle("grass_tuft", P.x, P.y); step(.05)
-check(P.slowT > 0 and P.speed() < Config.run.speed0 * 1.1, "草丛 slows")
+do
+    local grass = Game.debugSpawnObstacle("grass_tuft", P.x, P.y)
+    step(.05)
+    check(P.slowT == 0 and Host.entity.exists(grass.id), "grass stays in place without slowing the rider")
+    local occupied = Game.debugSpawnObstacle("grass_tuft", P.x, P.y + 3.5)
+    occupied.hiding = true
+    steps(4, .05, { stop = true })
+    local animal = D.enemies[1]
+    check(#D.enemies == 1 and (animal.kind == "comps" or animal.kind == "trike"
+        or animal.kind == "ankylo" or animal.kind == "para") and animal.x > occupied.x,
+        "one animal emerges from occupied grass and moves away")
+    Game.debugSpawnTerrain("swamp", P.x, P.y, 8, 6)
+    P.braking = false
+    check(math.abs(P.cruiseSpeed() * Config.effects.pondMul - P.speed()) < .001, "a pond slows a grounded mount")
+    P.airborneT = .5
+    check(P.speed() == P.cruiseSpeed(), "jumping clears the water")
+    P.airborneT, P.flyT = 0, .5
+    check(P.speed() == P.cruiseSpeed() * Config.skills.flySpeedMul, "flight ignores ponds")
+    P.flyT, P.x = 0, P.x + 4
+    check(P.speed() == P.cruiseSpeed(), "leaving the pond immediately restores speed")
+end
 startFresh()
 Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 P.heading = 2
@@ -346,13 +428,17 @@ Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 step(.05)
 check(P.heading ~= 0, "the pickup turns a centered rider immediately during effect cooldown")
 startFresh()
-Game.debugSpawnObstacle("mushroom", P.x, P.y); step(.05)
-check(P.confuseT > 0, "蘑菇丛 confuses the controls")
+do
+    local red = Game.debugSpawnObstacle("mushroom", P.x, P.y)
+    steps(25, .05, { stop = true })
+    check(P.confuseT > 0 and P.confuseT < 1.5 and P.starsId and Host.entity.exists(red.id),
+        "red mushrooms remain and show stars without refreshing confusion during one contact")
+end
 step(.05, { left = true })
 check(P.heading == 1, "confused: A does D's job")
 P.confuseT = 0
 step(.05, { left = true })
-check(P.heading == 0, "after confusion ends A from 微右 steps to 中")
+check(P.heading == 0 and not P.starsId, "after confusion ends A steps to 中 and the stars clear")
 startFresh()
 Game.debugSpawnObstacle("spring", P.x, P.y); step(.05)
 check(P.airborneT > 0, "弹簧草 launches into the air")
@@ -461,8 +547,62 @@ P.chargeT = 0
 startFresh()
 local turnHit = Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 step(.05)
-check(turnHit.type == "turn_pickup" and turnHit.dead and not Host.entity.exists(turnHit.id),
-    "the arrow ring disappears once collected")
+do
+    local turned = P.heading
+    check(turnHit.class == "turn" and P.starsId and Host.entity.exists(turnHit.id),
+        "blue mushrooms stay and show stars on contact")
+    steps(22, .05, { stop = true })
+    check(not P.starsId and P.heading == turned, "blue stars fade and braking does not repeatedly steer")
+    P.x = turnHit.x + 3
+    step(.05, { stop = true })
+    P.x = turnHit.x
+    step(.05, { stop = true })
+    check(P.heading == -turned, "a fresh contact can trigger the same mushrooms again")
+    startFresh()
+    local pad = Game.debugSpawnObstacle("spring", P.x, P.y)
+    steps(25, .05, { stop = true })
+    check(P.airborneT == 0 and Host.entity.exists(pad.id), "landing on the same spring does not loop")
+    P.x = pad.x + 3
+    step(.05, { stop = true })
+    P.x = pad.x
+    step(.05, { stop = true })
+    check(P.airborneT > 0, "a second approach reuses the spring")
+end
+
+io.write("obstacle silhouettes and open fruit lanes\n")
+do
+    for _, sample in ipairs({
+        { "log_h", 0, .92, .65, 0 }, { "log_v", .92, 0, 0, .65 },
+        { "rock", 1.15, 0, .8, 0 }, { "rock_small", .97, 0, .65, 0 },
+    }) do
+        startFresh()
+        Game.debugSpawnObstacle(sample[1], 0, 2)
+        P.x, P.y = sample[2], 2 + sample[3]
+        step(.05, { stop = true })
+        check(P.hp == 3, sample[1] .. " allows a narrow pass outside the painted body")
+        P.x, P.y = sample[4], 2 + sample[5]
+        step(.05, { stop = true })
+        check(P.hp == 2, sample[1] .. " still hits on the solid part")
+    end
+    local spawn, seen = Config.spawn, {}
+    local sleepChance, fruitChance = spawn.sleepChance, spawn.fruitChance
+    spawn.sleepChance, spawn.fruitChance = 0, 1
+    math.randomseed(42)
+    for n = 1, 30 do
+        startFresh()
+        T.nextObstacle = spawn.ahead - 1
+        step(.05, { stop = true })
+        T.nextObstacle = 1e9
+        local fruit = T.items[1]
+        seen[#T.items - 1] = true
+        P.x, P.y = fruit.x, fruit.baseY - 4
+        steps(30, .05)
+        local expectedHp = fruit.kind == "fruit_life" and 4 or 3
+        check(fruit.dead and P.y > fruit.baseY + 4 and P.hp == expectedHp, "clear fruit entrance and exit #" .. n)
+    end
+    spawn.sleepChance, spawn.fruitChance = sleepChance, fruitChance
+    check(seen[1] and seen[2] and seen[4], "all three fruit difficulties spawn")
+end
 
 io.write("items (1.2.4)\n")
 startFresh()
@@ -484,6 +624,79 @@ startFresh()
 local eggsBefore = P.eggs
 T.addEgg(P.x, P.y + .2); step(.05)
 check(P.eggs == eggsBefore + 1, "eggs still collect")
+
+io.write("mount stamina and exhaustion\n")
+do
+    local full, warning = Config.mount.staminaSeconds, Config.mount.warningSeconds
+    local visible, texts = host._debug.visible(), host._debug.texts()
+    startFresh()
+    check(M.info().stamina == full and visible.hud_stamina and visible.hud_stamina_frame
+        and texts.hud_stamina_time == full .. "s", "the starting mount has a full stamina bar and timer")
+    steps(20, .05, { stop = true })
+    check(math.abs(M.current.stamina - (full - 1)) < 1e-6 and P.y == 0,
+        "holding the brake still consumes one second of stamina per second")
+    local beforePause = M.current.stamina
+    Game.pause()
+    steps(40, .05)
+    check(M.current.stamina == beforePause and not visible.hud_stamina and not visible.hud_stamina_time,
+        "pause freezes and hides stamina")
+    Game.resume()
+    check(visible.hud_stamina and M.current.stamina == beforePause, "resume preserves the mount timer")
+
+    M.current.stamina = warning + .05
+    M.current.uses = 0
+    T.addFruit("fruit_energy", P.x, P.y)
+    step(.05, { mount = true, stop = true })
+    check(M.current.uses == M.info().usesMax and math.abs(M.current.stamina - warning) < 1e-6,
+        "energy fruit and an unsuccessful K press do not refill stamina")
+    check(visible.hud_prompt and texts.hud_prompt:find("FIND A NEW MOUNT")
+        and texts.hud_stamina_time == warning .. "s", "low stamina warns the rider before a mount is nearby")
+    Game.debugSpawnMount("comps", P.x, P.y + 2)
+    step(.05, { stop = true })
+    check(texts.hud_prompt:find("%[K%]"), "the low stamina hint switches to K in swap range")
+    M.current.stamina = .01
+    step(.05, { mount = true, stop = true })
+    check(Game.state == "playing" and M.mountCount == 1 and M.current.key == "comps"
+        and M.current.stamina == full and not visible.hud_prompt and texts.hud_stamina_time == full .. "s",
+        "swapping to another animal of the same species on the final frame resets the bar and warning")
+    step(.05, { skill = true })
+    check(P.boostSkillT > 0 and M.current.stamina == full - .05, "skill use does not suspend the new timer")
+
+    startFresh()
+    Game.debugSpawnMount("para", P.x, P.y + 2)
+    step(.05, { mount = true, stop = true })
+    P.stunned = true
+    local shields = M.current.uses
+    steps(math.floor(full * 20) - 1, .05)
+    check(P.alive and texts.hud_stamina_time == "1s", "hit stun drains stamina up to the final tick")
+    step(.05)
+    check(Game.state == "over" and not P.alive and M.current.stamina == 0
+        and P.hp == Config.run.hpStart and M.current.uses == shields,
+        "exhaustion ends a run through invulnerability and shields without taking hearts")
+    steps(5, .05)
+    check(texts.results_reason == "Your mount ran out of stamina." and not visible.hud_stamina,
+        "the results explain exhaustion and hide the bar")
+    Game.onAction("retry")
+    check(Game.debugState().stamina == full and M.mountCount == 0 and not visible.hud_prompt,
+        "retry clears the warning and refills the starting mount")
+
+    startFresh()
+    Game.debugSpawnMount("pter", P.x, P.y + 2)
+    step(.05, { mount = true })
+    M.current.stamina = .03
+    step(.05, { skill = true })
+    check(P.flyT > 0 and Game.state == "over" and M.current.stamina == 0, "flight cannot bypass exhaustion")
+
+    startFresh()
+    local oldChance = Config.spawn.sleepChance
+    Config.spawn.sleepChance = 0
+    T.nextObstacle = Config.spawn.ahead - 1
+    T.lastMountY = T.nextObstacle - Config.spawn.mountGapLimit
+    step(.05, { stop = true })
+    Config.spawn.sleepChance = oldChance
+    check(#T.items == 1 and T.items[1].mount and T.lastMountY == T.items[1].y,
+        "a clear row offers a mount after a long gap even without a random spawn")
+end
 
 io.write("mount swap (1.2.7)\n")
 startFresh()
@@ -762,7 +975,7 @@ step(.05, { skill = true })
 check(P.chargeT > 0, "triceratops is charging")
 local hCharge = P.heading
 Game.debugSpawnObstacle("turn_pickup", P.x, P.y); step(.05)
-check(P.heading ~= hCharge, "the arrow ring is collected during a charge")
+check(P.heading ~= hCharge, "blue mushrooms retain the instant turn during a charge")
 Game.debugSpawnObstacle("mushroom", P.x, P.y); step(.05)
 check(P.confuseT == 0, "蘑菇丛在冲锋期间不生效")
 
@@ -887,6 +1100,34 @@ do
 end
 
 io.write("pteranodon carpet-bombs the battlefield in waves\n")
+do
+    local left, right
+    for seed = 1, 24 do
+        startFresh()
+        math.randomseed(seed)
+        local leader = Game.debugSpawnEnemy("ptero")
+        local dir = leader.speed > 0 and 1 or -1
+        local startX = leader.x
+        step(.05, { stop = true })
+        local wing = host._debug.entities()[leader.flock[1].id]
+        check(startX * dir < 0 and (leader.x - startX) * dir > 0
+            and leader.rotZ == -90 * dir and wing.rot[3] == leader.rotZ
+            and leader.flock[1].dx * dir < 0 and (leader.bombs[2].x - leader.bombs[1].x) * dir > 0,
+            "formation, facing and drops follow the same flight direction")
+        left, right = left or dir < 0, right or dir > 0
+        if left and right then break end
+    end
+    check(left and right, "flocks cross from either side")
+    steps(115, .05, { stop = true })
+    local pile = D.their[1]
+    check(pile and pile.t > 5 and Host.entity.exists(pile.id), "droppings outlive the flock")
+    P.x, P.y = pile.x, pile.y
+    steps(3, .05, { stop = true })
+    check(P.hp == 2 and Host.entity.exists(pile.id), "touching a dropping hurts once and leaves it in place")
+    P.y = pile.y + Config.world.cullBack + 1
+    step(.05, { stop = true })
+    check(not Host.entity.exists(pile.id), "distant droppings are culled")
+end
 do
     startFresh()
     local leader = Game.debugSpawnEnemy("ptero", P.x, P.y + 10)
@@ -1093,14 +1334,25 @@ steps(20, .05, { stop = true })
 check(P.y == playerY, "player remains stopped while holding S")
 check(ank.y > ankY + 2, "ankylosaurus keeps moving independently")
 
-io.write("sleeping mounts are harmless + proximity-only mounting\n")
+io.write("sleeping mount collision and proximity mounting\n")
 startFresh()
 local hpS = P.hp
 local sleepy = Game.debugSpawnMount("trike", P.x, P.y)   -- right on top of us
 check(sleepy.ring ~= nil and Host.entity.exists(sleepy.ring), "睡觉龙脚下有换乘范围圈（反馈1）")
 steps(4, .05)
-check(P.hp == hpS, "撞睡觉恐龙不掉血（径直路过）")
+check(P.hp == hpS - 1 and P.stunned, "撞上睡觉恐龙扣一心并停顿")
 check(M.prompt == sleepy, "重合时仍出绳索提示，按 K 能换")
+step(.05, { mount = true })
+check(M.current.key == "trike" and P.hp == hpS - 1, "mounting after impact costs no further heart")
+startFresh()
+Game.debugSpawnMount("trike", P.x, P.y)
+step(.05, { mount = true })
+check(P.hp == hpS and M.current.key == "trike", "K on the first contact frame completes a safe swap")
+startFresh()
+Game.debugSpawnMount("trike", P.x, P.y)
+P.flyT = .3
+step(.05, { stop = true })
+check(P.hp == hpS, "flying clears a sleeping mount")
 -- mount from directly behind, heading 中: old facing rule is gone
 startFresh()
 Game.debugSpawnMount("pter", P.x, P.y - 3)
@@ -1160,7 +1412,7 @@ check(math.abs(body.rot[3] - 90) < .001 and
 steps(6, .05, { stop = true })
 check(target.hp == 0, "the player's feathers hit shootable enemies")
 check(P.spriteName:match("^mount_dein_run"), "the dinosaur resumes its stride after the tail whip")
-local sleeping = Game.debugSpawnMount("trike", P.x, P.y + 1.15)
+local sleeping = Game.debugSpawnMount("trike", P.x, P.y + 1.55)
 step(.05, { shoot = true, stop = true })
 check(sleeping.target.hp == 1, "manual feathers can hit a sleeping mount inside the tail's reach")
 local shotsBefore = #dd.shots
@@ -1311,7 +1563,7 @@ check(Game.state == "menu" and host._debug.visible().menu_bg == true, "cover vis
 io.write("endless plain and bounded entities\n")
 startLive()
 math.randomseed(7)
-local maxEnts, sawEnemy, sawMount, eggsTotal = 0, false, false, 0
+local maxEnts, sawEnemy, sawMount, eggsTotal, farthest = 0, false, false, 0, 0
 for i = 1, 2400 do
     P.hp = 99   -- survive blocking hits so the sim keeps running
     -- gentle meander like a real player: lean one way, recenter, lean back
@@ -1320,6 +1572,7 @@ for i = 1, 2400 do
     if i % 200 == 100 then step(.05, { left = true }) end
     if i % 200 == 140 then step(.05, { up = true }) end
     if i % 200 == 0 then step(.05, { shoot = true }) end
+    farthest = math.max(farthest, P.y)
     if Game.state ~= "playing" then eggsTotal = eggsTotal + P.eggs; startLive() end
     if P.stunned then step(.05, { up = true }) else step(.05) end
     if D.countEnemies() > 0 then sawEnemy = true end
@@ -1331,7 +1584,7 @@ for i = 1, 2400 do
 end
 eggsTotal = eggsTotal + P.eggs
 check(maxEnts < 700, "entity count stays bounded with live spawning (" .. maxEnts .. ")")
-check(P.y > 100, "the plain runs forever (y=" .. math.floor(P.y) .. ")")
+check(farthest > 100, "the plain extends beyond the initial rows (max y=" .. math.floor(farthest) .. ")")
 check(sawEnemy, "the event director spawns nuisance dinos")
 check(sawMount, "sleeping mount dinos appear on the road")
 check(eggsTotal > 20, "a real run harvests eggs naturally (eggs=" .. eggsTotal .. ")")
@@ -1462,6 +1715,58 @@ W.update(.05, P)
 check(host.terrain.count() == patches and next(W.cells) ~= nil,
     "updating at the same position after a clear restores terrain and vegetation")
 
+io.write("skill portrait feedback\n")
+do
+    local icons, visible = host._debug.icons(), host._debug.visible()
+    local function showing(key)
+        return visible.hud_expression and visible.hud_skill_glow
+            and icons.hud_expression == "Hud/active_" .. key
+    end
+    local function resting()
+        return not visible.hud_expression and not visible.hud_skill_glow
+    end
+    for _, key in ipairs({ "comps", "trike", "ankylo", "dein", "trex", "pter" }) do
+        startFresh()
+        Game.debugSpawnMount(key, P.x, P.y + 2.5)
+        step(.05, { stop = true, mount = true })
+        check(resting(), key .. " swap protection alone does not light the portrait")
+        step(.05, { stop = true, skill = true })
+        check(showing(key) and icons.hud_mount == "Hud/" .. key, key .. " skill shows its matching expression")
+        Game.pause()
+        check(resting(), key .. " hides both skill layers on pause")
+        Game.resume()
+        check(showing(key), key .. " restores its active portrait on resume")
+        local d = Data.mounts[key]
+        local duration = d.boostDur or d.chargeDur or d.jumpDur or d.flyDur
+        steps(math.ceil(duration / .05) + 1, .05, { stop = true })
+        check(resting(), key .. " returns to its normal portrait when the skill ends")
+    end
+    startFresh()
+    Game.debugSpawnMount("para", P.x, P.y + 2)
+    step(.05, { mount = true, stop = true })
+    P.invulnT = 0
+    Game.debugSpawnObstacle("rock", P.x + .6, P.y)
+    step(.05, { stop = true })
+    check(showing("para") and M.current.uses == 1, "a chick taking the hit lights the shield portrait")
+    step(.05, { up = true })
+    steps(28, .05)
+    check(resting(), "the shield expression ends with protection")
+    startFresh()
+    Game.debugSpawnMount("dein", P.x, P.y + 2)
+    step(.05, { mount = true, stop = true })
+    Game.debugSpawnObstacle("spring", P.x, P.y)
+    step(.05, { stop = true })
+    check(P.airborneT > 0 and resting(), "spring grass cannot activate a jump skill portrait")
+    startFresh()
+    step(.05, { skill = true })
+    Game.debugSpawnMount("trike", P.x, P.y + 2)
+    step(.05, { mount = true, stop = true })
+    check(resting() and icons.hud_mount == "Hud/trike", "the old skill glow does not transfer on a swap")
+    step(.05, { skill = true })
+    step(.05, { restart = true })
+    check(resting(), "restart clears the skill effect")
+end
+
 io.write("HUD icons and counters\n")
 startFresh()
 do
@@ -1471,11 +1776,17 @@ do
     check(icons.hud_heart_2 == "Hud/heart" and icons.hud_heart_3 == "Hud/empty", "lost heart becomes an empty slot")
     for count = 2, 0, -1 do
         step(.05, { shoot = true })
-        check(icons.hud_quiver == "Hud/arrows_" .. count and texts.hud_arrows == tostring(count),
+        check(icons.hud_quiver == "Hud/white_arrows_" .. count and texts.hud_arrows == tostring(count),
             "quiver art and counter show " .. count .. " arrows after shooting")
     end
     steps(41, .05)
-    check(icons.hud_quiver == "Hud/arrows_1" and texts.hud_arrows == "1", "the quiver refills with the player")
+    check(icons.hud_quiver == "Hud/white_arrows_1" and texts.hud_arrows == "1", "the quiver refills with the player")
+    Game.debugSpawnMount("dein", P.x, P.y + 2)
+    step(.05, { mount = true })
+    check(icons.hud_quiver == "Hud/blue_arrows_1", "mounting Deinonychus turns the same arrow count blue")
+    Game.debugSpawnMount("comps", P.x, P.y + 2)
+    step(.05, { mount = true })
+    check(icons.hud_quiver == "Hud/white_arrows_1", "swapping back restores white feathers immediately")
     for key, mount in pairs(Data.mounts) do
         startFresh()
         Game.debugSpawnMount(key, P.x, P.y + 2)
@@ -1488,7 +1799,7 @@ do
     Game.resume()
     check(visible.hud_mount and not visible.hud_prompt_bg, "resume restores the portrait without a stale prompt")
     startFresh()
-    check(icons.hud_mount == "Hud/comps" and icons.hud_quiver == "Hud/arrows_3"
+    check(icons.hud_mount == "Hud/comps" and icons.hud_quiver == "Hud/white_arrows_3"
         and texts.hud_mounts == "0", "restart restores the default HUD")
 end
 

@@ -10,9 +10,11 @@ local Dino = require("dino_dinos")
 local M = require("dino_mount")
 local UI = require("dino_ui")
 local Light = require("dino_light")
+local Selection = require("dino_selection")
 
 local Game = {
     state = "boot",
+    starter = "comps",
     best = 0,
     resultsLock = 0,
     score = 0,
@@ -46,7 +48,8 @@ end
 
 function Game.init()
     UI.init()
-    UI.onAction = function(a) Game.onAction(a) end
+    UI.onAction = Game.onAction
+    Selection.init(Game.onAction)
     Light.reset()
     Game.best = Host.save.getInt("best", 0)
     UI.setBest(Game.best)
@@ -56,6 +59,7 @@ function Game.init()
 end
 
 function Game.enterMenu()
+    Selection.close()
     clearWorld()
     Game.state = "menu"
     Game.resultsLock = 0
@@ -72,9 +76,10 @@ function Game.enterMenu()
 end
 
 function Game.startRun()
+    Selection.close()
     clearWorld()
     P.reset()
-    M.reset(P)              -- default mount: Ornithomimus (1.2.7)
+    M.reset(P, Game.starter)
     W.reset(P)
     T.reset(P)
     T.onPickup = function(kind) M.onFruit(kind) end
@@ -141,8 +146,13 @@ function Game.finish(reason)
 end
 
 function Game.onAction(a)
-    if a == "start" then
-        if Game.state == "menu" then Game.startRun() end
+    if a == "start" and Game.state == "menu" then
+        Game.state = "selecting"
+        UI.showMenu(false)
+        Selection.open(Game.starter)
+    elseif a == "confirm_mount" and Game.state == "selecting" then
+        Game.starter = Selection.key()
+        Game.startRun()
     elseif a == "resume" then
         Game.resume()
     elseif a == "restart" or a == "retry" then
@@ -170,6 +180,11 @@ function Game.update(dt)
         return
     end
 
+    if Game.state == "selecting" then
+        Selection.update(dt)
+        return
+    end
+
     if Game.state == "playing" then
         if I.pause() then
             Game.pause()
@@ -189,6 +204,7 @@ function Game.update(dt)
         W.update(dt, P)
         T.update(dt, P)      -- obstacles, items, enemies, arrows
         M.update(dt, P, T, takeMount, skill)
+        P.syncStars()
         UI.updateHud(P, M)
 
         if not P.alive then
@@ -240,6 +256,7 @@ function Game.debugState()
         kills = Dino.kills,
         mounts = M.mountCount,
         mount = M.current.key,
+        stamina = M.current.stamina,
         uses = M.current.uses,
         score = currentScore(),
         best = Game.best,
@@ -289,8 +306,7 @@ end
 
 -- Terrain biome patch for eyeballing in the editor: kind = "fern" | "swamp".
 function Game.debugSpawnTerrain(kind, x, y, w, h)
-    return Host.terrain.add(kind or "fern", x or P.x, y or (P.y + 8),
-        w or 8, h or 8, 0)
+    return W.debugSpawnTerrain(kind or "fern", x or P.x, y or (P.y + 8), w or 8, h or 8)
 end
 
 function Game.debugSpawnEnemy(kind, x, y)

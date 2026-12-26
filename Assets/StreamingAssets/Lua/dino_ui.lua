@@ -135,8 +135,8 @@ local function buildHud()
         Host.ui.icon(name, "Hud/" .. sprite, anchor, 0, w, h)
         place(name, dx, dy)
     end
-    local function number(name, anchor, dx, dy, size)
-        Host.ui.label(name, "", anchor, 0, size, C.white, "center")
+    local function number(name, anchor, dx, dy, size, width, face)
+        Host.ui.label(name, "", anchor, 0, size, "#FFFFFF", "center", face or "stat", width)
         place(name, dx, dy)
     end
 
@@ -145,25 +145,40 @@ local function buildHud()
         icon("hud_heart_" .. i, "empty", .5, dx, 60, 64, 64)
     end
 
+    -- The 3x pixel frame has an 82x6 opening and a recessed timer on the right.
+    Host.ui.bar("hud_stamina", .5, 0, 250, 22, "#282225", C.accent2)
+    place("hud_stamina", -12, 116)
+    icon("hud_stamina_frame", "stamina", .5, 0, 116, 348, 42)
+    number("hud_stamina_time", .5, 138, 116, 26, 54)
+
     for i, stat in ipairs({ "distance", "eggs", "kills", "mounts" }) do
         local dy = 164 + (i - 1) * 92
         icon("hud_t_" .. stat, stat, 0, 156, dy, 240, 80)
-        number("hud_" .. stat, 0, 188, dy - 2, 34)
+        number("hud_" .. stat, 0, 188, dy, 40, 144)
     end
 
     local function badge(name, sprite, counter, dy)
         icon(name, sprite, 1, -136, dy, 176, 176)
+        if name == "hud_mount" then
+            Host.ui.icon("hud_expression", "Hud/active_comps", 1, 0, 176, 176)
+            Host.ui.setOffset("hud_expression", -136, dy)
+        end
         icon(counter .. "_frame", "counter", 1, -72, dy + 56, 64, 64)
-        number(counter, 1, -72, dy + 54, 44)
+        number(counter, 1, -72, dy + 56, 50, 48, "badge")
     end
-    badge("hud_quiver", "arrows_3", "hud_arrows", 192)
+    icon("hud_quiver_base", "arrows_0", 1, -136, 192, 176, 176)
+    badge("hud_quiver", "white_arrows_3", "hud_arrows", 192)
+    Host.ui.icon("hud_skill_glow", "Hud/skill_glow", 1, 0, 240, 240)
+    Host.ui.setOffset("hud_skill_glow", -136, 400)
     badge("hud_mount", "comps", "hud_uses", 400)
 
-    Host.ui.icon("hud_prompt_bg", "Hud/ribbon", .5, .125, 648, 42)
-    Host.ui.label("hud_prompt", "", .5, .125, 24, C.buttonHi, "center")
+    Host.ui.icon("hud_prompt_bg", "Hud/ribbon", .5, 0, 648, 42)
+    Host.ui.label("hud_prompt", "", .5, 0, 24, C.buttonHi, "center")
+    Host.ui.setOffset("hud_prompt_bg", 0, 166)
+    Host.ui.setOffset("hud_prompt", 0, 166)
     Host.ui.icon("hud_hint_bg", "Hud/ribbon", .5, .95, 864, 56)
     Host.ui.label("hud_hint", "", .5, .95, 20, C.white, "center")
-    Host.ui.label("hud_toast", "", .5, .24, 40, C.accent, "center")
+    Host.ui.label("hud_toast", "", .5, .24, 48, C.accent, "center", "stat", 190)
     table.insert(UI.hudNames, "hud_hint_bg")
     table.insert(UI.hudNames, "hud_hint")
 end
@@ -176,8 +191,8 @@ function UI.init()
     Host.ui.panel("menu_card", .5, .815, 760, 350, C.panel)
     Host.ui.label("menu_title", Config.title, .5, .697, 64, C.accent, "center")
     Host.ui.label("menu_best", "BEST  0", .5, .75, 22, C.white, "center")
-    Host.ui.button("menu_start", "START RUN", .5, .805, 344, 60, action("start"))
-    Host.ui.label("menu_footer", "PRESS ENTER TO START", .5, .872, 18, C.white, "center")
+    Host.ui.button("menu_start", "CHOOSE DINO", .5, .805, 344, 60, action("start"), "start")
+    Host.ui.label("menu_footer", "PRESS ENTER TO CHOOSE", .5, .872, 18, C.white, "center")
     Host.ui.label("menu_controls", "A/D STEER    W CENTER    S STOP    J SHOOT    K MOUNT    SPACE SKILL", .5, .951, 18, C.muted, "center")
     UI.menuNames = {
         "menu_bg", "menu_card", "menu_title", "menu_best", "menu_start", "menu_controls", "menu_footer",
@@ -187,9 +202,9 @@ function UI.init()
     -- Pause -----------------------------------------------------------------
     Host.ui.panel("pause_bg", .5, .5, 1920, 1080, C.ink)
     Host.ui.label("pause_title", "PAUSED", .5, .26, 78, C.accent, "center")
-    Host.ui.button("pause_resume", "RESUME", .5, .46, 380, 70, action("resume"))
-    Host.ui.button("pause_restart", "RESTART", .5, .57, 380, 70, action("restart"))
-    Host.ui.button("pause_menu", "MAIN MENU", .5, .68, 380, 70, action("menu"))
+    Host.ui.button("pause_resume", "RESUME", .5, .46, 380, 70, action("resume"), "resume")
+    Host.ui.button("pause_restart", "RESTART", .5, .57, 380, 70, action("restart"), "retry")
+    Host.ui.button("pause_menu", "MAIN MENU", .5, .68, 380, 70, action("menu"), "home")
     styleButton("pause_resume"); styleButton("pause_restart"); styleButton("pause_menu")
     UI.pauseNames = { "pause_bg", "pause_title", "pause_resume", "pause_restart", "pause_menu" }
 
@@ -200,7 +215,7 @@ function UI.init()
         }) do
             local name = choice.screen .. "_window"
             Host.ui.button(name, "WINDOW SIZE   " .. Host.ui.windowSize(), .5, choice.y, 440, choice.h or 64,
-                action("window_size"))
+                action("window_size"), "window")
             styleButton(name)
             table.insert(choice.names, name)
             table.insert(SCREENS[choice.screen], { name = name, action = "window_size" })
@@ -217,8 +232,8 @@ function UI.init()
     Host.ui.label("results_d1", "", .5, .45, 24, C.white, "center")
     Host.ui.label("results_d2", "", .5, .505, 24, C.white, "center")
     Host.ui.label("results_best", "", .5, .585, 24, C.gold, "center")
-    Host.ui.button("results_retry", "RUN AGAIN", .5, .69, 380, 70, action("retry"))
-    Host.ui.button("results_menu", "MAIN MENU", .5, .79, 380, 70, action("menu"))
+    Host.ui.button("results_retry", "RUN AGAIN", .5, .69, 380, 70, action("retry"), "retry")
+    Host.ui.button("results_menu", "MAIN MENU", .5, .79, 380, 70, action("menu"), "home")
     styleButton("results_retry"); styleButton("results_menu")
     UI.resultsNames = {
         "results_bg", "results_title", "results_reason", "results_score",
@@ -268,7 +283,8 @@ end
 
 function UI.showMenu(v)
     showAll(UI.menuNames, v)
-    if v then setActive("menu") end
+    if v then setActive("menu")
+    elseif UI.screen == "menu" then setActive(nil) end
 end
 
 local function showPrompt(visible)
@@ -276,8 +292,14 @@ local function showPrompt(visible)
     Host.ui.show("hud_prompt_bg", visible)
 end
 
+local function showSkill(v)
+    Host.ui.show("hud_expression", v)
+    Host.ui.show("hud_skill_glow", v)
+end
+
 function UI.showHud(v)
     showAll(UI.hudNames, v)
+    showSkill(v and UI.cache.activePortrait ~= nil)
     showPrompt(v and UI.cache.hud_prompt ~= nil)
     if v then setActive(nil) else Host.ui.show("hud_toast", false) end
 end
@@ -361,7 +383,7 @@ local function setCounter(name, count)
     if UI.cache[name] == value then return false end
     if UI.cache[name] then popLabel(name, 1.25, .16) end
     setText(name, value)
-    Host.ui.setColor(name, count > 0 and C.white or C.red)
+    Host.ui.setColor(name, count > 0 and "#FFFFFF" or "#FF6954")
     return true
 end
 
@@ -374,15 +396,26 @@ local controls = table.concat({
     keyHint("J", "SHOOT"), keyHint("K", "MOUNT"),
 }, "   ")
 
+local function updateStamina(seconds)
+    local remaining = math.ceil(seconds - 1e-7)
+    local low = remaining <= Config.mount.warningSeconds
+    Host.ui.setBar("hud_stamina", seconds / Config.mount.staminaSeconds)
+    if UI.cache.staminaSeconds ~= remaining then
+        UI.cache.staminaSeconds = remaining
+        setText("hud_stamina_time", remaining .. "s")
+    end
+    if UI.cache.lowStamina ~= low then
+        UI.cache.lowStamina = low
+        Host.ui.setColor("hud_stamina", low and C.red or C.accent2)
+        Host.ui.setColor("hud_stamina_time", low and "#FF9372" or C.white)
+    end
+    return low
+end
+
 function UI.updateHud(P, Mount)
     local distance = math.floor(P.distance + .5)
     if UI.cache.distance ~= distance then
-        local text = U.comma(distance) .. " m"
-        -- Leave space for the footprint as more digits and separators appear.
-        if not UI.cache.hud_distance or #text ~= #UI.cache.hud_distance then
-            Host.ui.setSize("hud_distance", math.min(34, math.floor(238 / #text)))
-        end
-        setText("hud_distance", text)
+        setText("hud_distance", U.comma(distance) .. " m")
         UI.cache.distance = distance
     end
     setText("hud_eggs", tostring(P.eggs))
@@ -401,18 +434,33 @@ function UI.updateHud(P, Mount)
         UI.cache.hp = P.hp
     end
 
-    if setCounter("hud_arrows", P.arrows) then
-        Host.ui.setIcon("hud_quiver", "Hud/arrows_" .. math.min(3, P.arrows))
+    local arrowStyle = P.spriteSet.featherShot and "blue_arrows_" or "white_arrows_"
+    if setCounter("hud_arrows", P.arrows) or UI.cache.arrowStyle ~= arrowStyle then
+        Host.ui.setIcon("hud_quiver", "Hud/" .. arrowStyle .. math.min(3, P.arrows))
+        UI.cache.arrowStyle = arrowStyle
     end
     if Mount then
         local info = Mount.current
+        local low = updateStamina(info.stamina)
         if UI.cache.mount ~= info.key then
             Host.ui.setIcon("hud_mount", "Hud/" .. info.key)
-            if UI.cache.mount then popLabel("hud_mount", 1.12, .2) end
+            if UI.cache.mount then
+                popLabel("hud_mount", 1.12, .2)
+                popLabel("hud_expression", 1.12, .2)
+            end
             UI.cache.mount = info.key
             local d = Data.mounts[info.key]
             local skill = d.active and keyHint("SPACE", string.upper(d.active)) or keyHint("AUTO", "SHIELD")
             setText("hud_hint", controls .. "   " .. skill)
+        end
+        local active = P.alive and info.skillActive and info.key or nil
+        if UI.cache.activePortrait ~= active then
+            UI.cache.activePortrait = active
+            if active then Host.ui.setIcon("hud_expression", "Hud/active_" .. active) end
+            showSkill(active ~= nil)
+        end
+        if active then
+            Host.ui.setScale("hud_skill_glow", 1 + .045 * math.sin(Host.time() * 9))
         end
         setCounter("hud_uses", info.uses)
         if Mount.mountCount > UI.lastMounts then
@@ -421,9 +469,14 @@ function UI.updateHud(P, Mount)
         end
         setText("hud_mounts", tostring(Mount.mountCount))
         -- mount prompt (1.2.7)
-        if Mount.prompt then
+        if Mount.prompt or low then
             if not UI.cache.hud_prompt then showPrompt(true) end
-            setText("hud_prompt", "[K] MOUNT THE " .. Data.mounts[Mount.prompt.kind].label)
+            if low then
+                setText("hud_prompt", Mount.prompt and "LOW STAMINA   [K] MOUNT NOW"
+                    or "LOW STAMINA   FIND A NEW MOUNT")
+            else
+                setText("hud_prompt", "[K] MOUNT THE " .. Data.mounts[Mount.prompt.kind].label)
+            end
         elseif UI.cache.hud_prompt then
             UI.cache.hud_prompt = nil
             showPrompt(false)

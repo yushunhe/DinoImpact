@@ -21,6 +21,7 @@ namespace SurfImpact
             public Text text;
             public Image image;
             public Image fill;
+            public NumberStrip number;
             public RectTransform fillRt;
             public Button button;
             public DynValue callback;
@@ -33,6 +34,7 @@ namespace SurfImpact
         Script _script;
         Font _font;
         Transform _content;
+        readonly List<RectTransform> _fittedGroups = new List<RectTransform>();
         Canvas _canvas;
         Image _fade;
         Image _vignette;
@@ -116,6 +118,40 @@ namespace SurfImpact
 
         // ------------------------------------------------------------ public API
 
+        // Keep a fixed composition intact on displays wider or taller than 16:9.
+        public void FitGroup(string prefix)
+        {
+            var root = new GameObject(prefix + "layout", typeof(RectTransform)).GetComponent<RectTransform>();
+            root.SetParent(_content, false);
+            root.sizeDelta = _canvas.GetComponent<CanvasScaler>().referenceResolution;
+            // Preserve sibling order so labels and portraits stay above their buttons.
+            var members = new List<Entry>();
+            foreach (var pair in _entries)
+                if (pair.Key.StartsWith(prefix, StringComparison.Ordinal)) members.Add(pair.Value);
+            members.Sort((a, b) => a.rt.GetSiblingIndex().CompareTo(b.rt.GetSiblingIndex()));
+            foreach (var entry in members)
+            {
+                entry.rt.SetParent(root, false);
+                // Lua handles keyboard selection and submit, including after a mouse click.
+                if (entry.button != null)
+                    entry.button.navigation = new Navigation { mode = Navigation.Mode.None };
+            }
+            _fittedGroups.Add(root);
+            FitGroups();
+        }
+
+        void LateUpdate() => FitGroups();
+
+        void FitGroups()
+        {
+            var size = ((RectTransform)_content).rect.size;
+            foreach (var root in _fittedGroups)
+            {
+                float scale = Mathf.Min(size.x / root.sizeDelta.x, size.y / root.sizeDelta.y);
+                if (!Mathf.Approximately(root.localScale.x, scale)) root.localScale = Vector3.one * scale;
+            }
+        }
+
         public void Backdrop(string name, Texture2D texture, Color background)
         {
             DestroyEntry(name);
@@ -175,6 +211,66 @@ namespace SurfImpact
             _entries[name] = new Entry { go = go, rt = rt, text = label, kind = "label" };
         }
 
+        // Keep one image per character slot. Only a new high digit count grows the pool.
+        sealed class NumberStrip
+        {
+            public RectTransform root;
+            public Dictionary<char, Sprite> glyphs;
+            readonly List<Image> slots = new List<Image>();
+            public Color tint;
+
+            public void SetText(string text)
+            {
+                float width = 0f;
+                foreach (char ch in text)
+                    if (glyphs.TryGetValue(ch, out Sprite g)) width += g.rect.width;
+                float scale = Mathf.Min(root.sizeDelta.y / glyphs['0'].rect.height,
+                    root.sizeDelta.x / Mathf.Max(1f, width));
+                float x = -width * scale * .5f;
+                int used = 0;
+                foreach (char ch in text)
+                {
+                    if (!glyphs.TryGetValue(ch, out Sprite glyph)) continue;
+                    if (used == slots.Count)
+                    {
+                        var child = new GameObject("glyph", typeof(RectTransform), typeof(Image));
+                        child.transform.SetParent(root, false);
+                        var image = child.GetComponent<Image>();
+                        image.raycastTarget = false;
+                        slots.Add(image);
+                    }
+                    Image slot = slots[used++];
+                    slot.enabled = true;
+                    slot.sprite = glyph;
+                    slot.color = tint;
+                    Vector2 size = glyph.rect.size * scale;
+                    slot.rectTransform.sizeDelta = size;
+                    slot.rectTransform.anchoredPosition = new Vector2(x + size.x * .5f, 0);
+                    x += size.x;
+                }
+                for (int i = used; i < slots.Count; i++) slots[i].enabled = false;
+            }
+
+            public void SetColor(Color color)
+            {
+                tint = color;
+                foreach (var slot in slots) slot.color = color;
+            }
+        }
+
+        public void SpriteNumber(string name, float x, float y, float w, float h, Color tint,
+            Dictionary<char, Sprite> glyphs)
+        {
+            DestroyEntry(name);
+            var go = new GameObject("digits_" + name, typeof(RectTransform));
+            go.transform.SetParent(_content, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(x, 1f - y);
+            rt.sizeDelta = new Vector2(w, h);
+            var number = new NumberStrip { root = rt, glyphs = glyphs, tint = tint };
+            _entries[name] = new Entry { go = go, rt = rt, number = number, kind = "digits" };
+        }
+
         public void Icon(string name, Sprite sprite, float x, float y, float w, float h)
         {
             DestroyEntry(name);
@@ -215,7 +311,8 @@ namespace SurfImpact
             _entries[name] = new Entry { go = go, rt = rt, image = img, kind = "panel" };
         }
 
-        public void Button(string name, string text, float x, float y, float w, float h, DynValue callback)
+        public void Button(string name, string text, float x, float y, float w, float h, DynValue callback,
+            Sprite face = null, Sprite ornament = null)
         {
             DestroyEntry(name);
             var go = new GameObject("button_" + name, typeof(RectTransform), typeof(Image), typeof(Button));
@@ -226,9 +323,22 @@ namespace SurfImpact
             rt.sizeDelta = new Vector2(w, h);
 
             var img = go.GetComponent<Image>();
-            img.sprite = _rounded;
-            img.type = Image.Type.Sliced;
+            img.sprite = face != null ? face : _rounded;
+            img.type = face != null ? Image.Type.Simple : Image.Type.Sliced;
             img.color = Hex(0x0E2634, .94f);
+
+            if (ornament != null)
+            {
+                var art = new GameObject("art", typeof(RectTransform), typeof(Image));
+                art.transform.SetParent(go.transform, false);
+                var stamp = art.GetComponent<Image>();
+                stamp.sprite = ornament;
+                stamp.raycastTarget = false;
+                var rect = stamp.rectTransform;
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+            }
 
             var outline = go.AddComponent<Outline>();
             outline.effectColor = new Color(0f, 0f, 0f, .4f);
@@ -259,17 +369,25 @@ namespace SurfImpact
             textGo.transform.SetParent(go.transform, false);
             var trt = textGo.GetComponent<RectTransform>();
             trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
-            trt.offsetMin = new Vector2(12, 4); trt.offsetMax = new Vector2(-12, -4);
+            // Leave the outer socket and the end gem clear even on wide buttons.
+            trt.offsetMin = new Vector2(ornament != null ? w * .225f : 12, 4);
+            trt.offsetMax = new Vector2(ornament != null ? -w * .145f : -12, -4);
             var label = textGo.AddComponent<Text>();
             label.font = _font;
             label.text = text;
             label.fontSize = 30;
+            if (ornament != null)
+            {
+                label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 16;
+                label.resizeTextMaxSize = 30;
+            }
             label.fontStyle = FontStyle.Bold;
             label.alignment = TextAnchor.MiddleCenter;
             label.color = new Color(.85f, .95f, 1f);
             label.raycastTarget = false;
-            label.horizontalOverflow = HorizontalWrapMode.Overflow;
-            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.horizontalOverflow = ornament != null ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+            label.verticalOverflow = ornament != null ? VerticalWrapMode.Truncate : VerticalWrapMode.Overflow;
 
             entry = new Entry
             {
@@ -316,8 +434,9 @@ namespace SurfImpact
 
         public void SetText(string name, string text)
         {
-            if (_entries.TryGetValue(name, out Entry e) && e.text != null && e.text.text != text)
-                e.text.text = text;
+            if (!_entries.TryGetValue(name, out Entry e)) return;
+            if (e.number != null) e.number.SetText(text);
+            else if (e.text != null && e.text.text != text) e.text.text = text;
         }
 
         public void SetColor(string name, Color color)
@@ -325,6 +444,8 @@ namespace SurfImpact
             if (_entries.TryGetValue(name, out Entry e))
             {
                 if (e.text != null) e.text.color = color;
+                else if (e.number != null) e.number.SetColor(color);
+                else if (e.fill != null) e.fill.color = color;
                 else if (e.image != null) e.image.color = color;
             }
         }
@@ -409,6 +530,8 @@ namespace SurfImpact
             foreach (var e in _entries.Values)
                 if (e.go != null) Destroy(e.go);
             _entries.Clear();
+            foreach (var root in _fittedGroups) Destroy(root.gameObject);
+            _fittedGroups.Clear();
         }
 
         void DestroyEntry(string name)

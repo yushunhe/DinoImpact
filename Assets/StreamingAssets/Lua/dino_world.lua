@@ -58,6 +58,22 @@ local TC = Config.terrain.cell
 local TRAD = Config.terrain.radius
 local TCULL = TRAD + 1
 local terrainCells = {}
+local ponds = {}
+
+-- The renderer rounds patch sizes to 2-unit tiles and fades the shore.
+local function addPond(id, x, y, w, h)
+    ponds[id] = { x = x, y = y, rx = math.max(1, math.floor(w / 2 + .5)) * .81,
+        ry = math.max(1, math.floor(h / 2 + .5)) * .81 }
+end
+
+function W.onPond(x, y)
+    for _, pool in pairs(ponds) do
+        if ((x - pool.x) / pool.rx) ^ 2 + ((y - pool.y) / pool.ry) ^ 2 <= 1 then
+            return true
+        end
+    end
+    return false
+end
 
 local function terrainSeed(cx, cy)
     return (cx * 92837111 + cy * 689287499 + 283923481) % 2147483647
@@ -110,6 +126,8 @@ local function spawnTerrainCell(cx, cy)
         for i = 1, #plan.blobs do
             local b = plan.blobs[i]
             ids[#ids + 1] = Host.terrain.add(plan.kind, b.x, b.y, b.w, b.h, b.variant)
+            -- Only the main pool slows movement, not its satellite decorations.
+            if i == 1 and plan.kind == "swamp" then addPond(ids[i], b.x, b.y, b.w, b.h) end
         end
     end
     -- remember grass cells too, so they are not re-rolled every frame
@@ -127,6 +145,7 @@ end
 local function cullTerrain(pcx, pcy)
     for key, cell in pairs(terrainCells) do
         if math.abs(cell.cx - pcx) > TCULL or math.abs(cell.cy - pcy) > TCULL then
+            if cell.ids[1] then ponds[cell.ids[1]] = nil end
             for i = 1, #cell.ids do Host.terrain.kill(cell.ids[i]) end
             terrainCells[key] = nil
         end
@@ -138,6 +157,14 @@ local function clearTerrain()
         for i = 1, #cell.ids do Host.terrain.kill(cell.ids[i]) end
     end
     terrainCells = {}
+    ponds = {}
+end
+
+function W.debugSpawnTerrain(kind, x, y, w, h)
+    local id = Host.terrain.add(kind, x, y, w, h, 0)
+    if kind == "swamp" then addPond(id, x, y, w, h) end
+    terrainCells["debug:" .. id] = { ids = { id }, cx = math.floor(x / TC), cy = math.floor(y / TC) }
+    return id
 end
 
 local function spawnInCell(cx, cy)

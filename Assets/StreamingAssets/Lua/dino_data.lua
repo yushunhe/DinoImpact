@@ -5,23 +5,32 @@ local D = {}
 
 -- ---------------------------------------------------------------- obstacles
 -- class: block   阻拦型（撞掉 1 心）
---        slow / confuse / jump  效果型（1.2.5 (2)~(6)）
+--        slow / confuse / turn / jump / grass  地面效果
 -- low:  "矮，可被跳过" — only meaningful while airborne (jump pad / skills),
 --       which ignores everything anyway; kept for future jump input.
 
--- 1113 反馈：效果类障碍占地全面放大（反正不掉血，鼓励大面积吃到）。
--- 树的判定圈按树干宽度走：4.5 会让整棵树变成一张大网，擦到树冠就掉血，
--- 已调回 1.4。
+-- 半径按贴图主体取内圈。横、竖倒木用线段加两端圆帽。
 D.obstacles = {
-    rock_small  = { sprite = "rock_small",  radius = .8,  class = "block", low = true  },
-    rock        = { sprite = "rock",        radius = 1.1, class = "block", low = false },
-    log_h       = { sprite = "log",         radius = 1.3, class = "block", low = true  },
-    log_v       = { sprite = "log",         radius = 1.3, class = "block", low = false, rotZ = 90 },
+    rock_small  = { sprite = "rock_small",  radius = .29, class = "block", low = true  },
+    rock        = { sprite = "rock",        radius = .49, class = "block", low = false },
+    log_h       = { sprite = "log", radius = .26, halfX = .53, class = "block", low = true },
+    log_v       = { sprite = "log", radius = .26, halfY = .53, class = "block", low = false, rotZ = 90 },
     tree        = { sprite = "tree",        radius = 1.4, class = "block", low = false },
-    grass_tuft  = { sprite = "grass_tuft",  radius = 1.5, class = "slow",  low = true  },
-    footprint   = { sprite = "footprint",   radius = 1.6, class = "slow",  low = true  },
-    mushroom    = { sprite = "mushroom",    radius = 1.5, class = "confuse", low = true },
-    spring      = { sprite = "spring",      radius = 1.3, class = "jump",  low = true  },
+    grass_tuft  = { sprite = "grass_tuft",  radius = .55, class = "grass", low = true },
+    footprint   = { sprite = "footprint",   radius = .26, class = "slow", low = true },
+    mushroom    = { sprite = "mushroom",    radius = .48, class = "confuse", low = true },
+    turn_pickup = { sprite = "turn_pickup", radius = .48, class = "turn", low = true },
+    spring      = { sprite = "spring",      radius = .40, class = "jump", low = true },
+}
+
+D.grassDinos = { "comps", "trike", "ankylo", "para" }
+
+-- Offsets from each fruit. Even the narrowest gate has a straight exit.
+D.fruitLayouts = {
+    { { "rock_small", 3.2, 0 } },
+    { { "rock", -2.5, -1 }, { "log_v", 2.4, 1 } },
+    { { "log_v", -1.65, -1.6 }, { "rock", 1.8, -.7 },
+      { "rock", -1.8, 1.1 }, { "log_v", 1.65, 1.9 } },
 }
 
 -- weighted pick for ordinary obstacle rows (1.2.5)
@@ -37,7 +46,6 @@ D.items = {
     fruit_energy  = { sprite = "fruit_energy",  radius = .6 },
     fruit_life    = { sprite = "fruit_life",    radius = .6 },
     lightning     = { sprite = "lightning",     radius = Config.lightning.radius },
-    turn_pickup   = { sprite = "turn_pickup",   radius = 1.0 },
 }
 
 -- ---------------------------------------------------------------- enemies
@@ -153,15 +161,19 @@ D.enemies = {
 -- one spawn entry per weighted enemy event (1.2.6)
 D.enemyWeights = {
     { "comps", 24 }, { "trike", 20 }, { "dein", 16 }, { "ankylo", 12 },
-    { "para", 16 }, { "sauropod", 6 }, { "ptero", 8 },
+    { "para", 16 }, { "sauropod", 12 }, { "ptero", 8 },
 }
 
 -- ---------------------------------------------------------------- mounts
 -- 1.2.7 + 1113 反馈：睡觉恐龙可用 K 换乘、可被弓箭射杀（def 同 1.2.6 对应
 -- 物种）、会被追逐暴龙一口吞掉。Space 发动技能；uses 由能量果实/换乘重置。
+D.starters = { "comps", "trike", "ankylo", "dein", "trex", "pter", "para" }
+
 D.mounts = {
     comps = {
         label = "ORNITHOMIMUS", speedMul = 1.00, uses = 1, def = 1,
+        skillName = "Quick Sprint",
+        summary = "Run at %sx speed for %s seconds.\nAim for an open lane before\nyou hit the gas.",
         riderSeat = .54, artistPose = true,
         active = "boost",  passive = nil,
         run = compsRun,
@@ -170,6 +182,8 @@ D.mounts = {
     },
     trike = {
         label = "TRICERATOPS", speedMul = .92, uses = 1, def = 2,
+        skillName = "Horn Charge",
+        summary = "Charge for %s seconds. Smash\nrocks and logs with your horns\nand pass straight through trees.",
         riderSeat = .30, artistPose = true,
         active = "charge", passive = nil,
         chargeHead = 1.55,
@@ -179,6 +193,8 @@ D.mounts = {
     },
     ankylo = {
         label = "ANKYLOSAURUS", speedMul = .88, uses = 1, def = 3,
+        skillName = "Armored Rush",
+        summary = "Charge for %s seconds. Break\nrocks and logs while your armor\nblocks ordinary hits.",
         riderSeat = .59, artistPose = true,
         active = "charge", passive = nil,
         chargeHead = 1.38,
@@ -188,6 +204,8 @@ D.mounts = {
     },
     trex = {
         label = "T-REX HATCHLING", speedMul = 1.00, uses = 5, def = 3,
+        skillName = "Predator Leap",
+        summary = "Leap over danger for %s seconds.\nYour hatchling also eats nearby\nprey automatically.",
         riderSeat = .27, artistPose = true,
         active = "jump", passive = "devour",
         run = trexRun, jump = eightPoses("mount_trex_jump"),
@@ -196,6 +214,8 @@ D.mounts = {
     },
     dein = {
         label = "DEINONYCHUS", speedMul = 1.08, uses = 5, def = 1,
+        skillName = "Feather Leap",
+        summary = "Leap over danger for %s seconds.\nPress J to fire three feathers\nin a fan instead of one arrow.",
         riderSeat = .70, artistPose = true,
         active = "jump", featherShot = true,
         run = deinRun, fire = deinFire,
@@ -205,6 +225,8 @@ D.mounts = {
     },
     para = {
         label = "PARASAUROLOPHUS", speedMul = .95, uses = 2, def = 2,
+        skillName = "Family Guard",
+        summary = "Each hatchling takes one hit\nfor you. You still stop on impact.\nSteer to start running again.",
         riderSeat = .40, artistPose = true, visualScale = Config.mount.paraAdultScale,
         active = nil, passive = "shield",
         run = paraRun,
@@ -212,6 +234,8 @@ D.mounts = {
     },
     pter = {
         label = "PTERANODON", speedMul = 1.05, uses = 1, def = 1,
+        skillName = "Take Flight",
+        summary = "Fly over ground hazards for\n%s seconds. Line up a clear path\nbefore you land.",
         riderSeat = .32, artistPose = true,
         active = "fly", passive = nil,
         run = eightPoses("mount_pter_run", Config.player.pterFrameTime), fly = pterFlight,

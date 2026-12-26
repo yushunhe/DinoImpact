@@ -67,7 +67,9 @@ C.feather = {
 
 -- 1.2.5 obstacle effect durations / multipliers (all "你来定" values).
 C.effects = {
-    slowDur   = 2.0,  slowMul  = .55,   -- 草丛 / 脚印坑
+    slowDur   = 2.0,  slowMul  = .55,   -- 脚印坑
+    pondMul   = .65,                    -- 只在池塘水面上减速
+    turnStarDur = .5,
     confuseDur = 2.5,                   -- 蘑菇丛：A/D 对调
     jumpDur   = .8,                     -- 弹簧草：滞空时间（期间无视一切障碍）
     jumpPush  = 1.45,                   -- 跳板滞空期间的前进 burst 倍率
@@ -104,8 +106,7 @@ C.ptero = {
     flockBack = 2.5,
     flockSide = 2.55,
     dropScale = 1.45,
-    radius = .45,
-    poopLife = 2.6,
+    radius = .36,
 }
 
 -- 蜥脚龙从前方横穿，每排独立选方向，玩家可从四个脚掌之间穿过。
@@ -218,8 +219,13 @@ C.spawn = {
     eggValue = 25,
     killValue = 60,
     mountValue = 120,
-    fruitChance = .20,     -- an egg row becomes a guarded fruit instead
-                           -- （障碍行本身已减半，这里保持原值=总体减半）
+    fruitChance = .20,
+    grassDinoChance = .30,
+    grassClusterChance = .45,
+    grassTrigger = 4,
+    grassMinDistance = 2,
+    grassRunX = 3.5, grassRunY = 1.2,
+    mountGapLimit = 60,    -- After this many forward units, reserve the next clear row for a mount.
     sleepChance = .34,     -- 换乘点（同上：随障碍行减半）
     lightningChance = .18, -- chance per obstacle slot to place a lightning pickup
     enemyChance = .225,    -- per obstacle row, chance of also spawning an enemy event
@@ -233,7 +239,7 @@ C.groveField = {
     gapMin = 90,
     gapMax = 150,
     offset = 5,
-    radius = 3.55,
+    radius = 2.65,
     hitOffset = { grove = 3.3, grove_2 = 3.1, grove_3 = 2.05, grove_4 = 2.65 },
     layouts = {
         { {0, 0, "grove_3", .80}, {-2.1, 1.9, "grove_4", .94},
@@ -245,9 +251,11 @@ C.groveField = {
     },
 }
 
--- 换乘判定（1.2.7 调整版 + 1113 反馈）：睡觉恐龙不伤害玩家、可被射杀；
+-- 换乘判定：睡觉恐龙可被射杀，撞到本体受伤；
 -- 进入 range 即出绳索提示，按 K 就能换（不看朝向）。
 C.mount = {
+    staminaSeconds = 30,
+    warningSeconds = 8,
     groundScale = 1.08,
     flightScale = 1.4,
     referenceHeight = 4.5,  -- world height at which the ring uses the base range

@@ -73,7 +73,7 @@ local function removeAt(list, i)
 end
 
 -- 1113 反馈：睡着的可驾驭恐龙也能被弓箭射杀、被暴龙一口吞。track 摆放时
--- 注册一条"可射击目标"，共用 track 实体的 id；接触伤害另行排除（不伤人）。
+-- 注册一条可射击目标，共用 track 实体。接触伤害在换乘判定时处理。
 function Dino.addSleepTarget(it, defVal)
     if not defVal or defVal <= 0 then return nil end
     local e = { kind = it.kind, x = it.x, y = it.y, radius = it.radius,
@@ -108,8 +108,8 @@ local function blockingAt(T, x, y)
     for i = 1, #items do
         local it = items[i]
         if not it.dead and it.class == "block" then
-            local dx, dy = it.x - x, (it.hitY or it.y) - y
-            if dx * dx + dy * dy < (it.radius + 1) * (it.radius + 1) then
+            local ix, iy = T.closestPoint(it, x, y)
+            if U.dist2(ix, iy, x, y) < (it.radius + 1) ^ 2 then
                 return true, it
             end
         end
@@ -176,10 +176,31 @@ local function strafeVelocity(side, scale)
         (U.chance(.4) and -1.2 or 0) * scale
 end
 
+-- A single animal runs out of the grass, away from the rider's centre line.
+function Dino.flushGrass(x, y, P)
+    local kind = U.choice(Data.grassDinos)
+    local def = Data.enemies[kind]
+    local side = x < P.x and -1 or 1
+    return add(Dino.enemies, kind, x, y, def.radius, {
+        sprite = def.sprite, def = def.def, hp = def.def,
+        vx = side * Config.spawn.grassRunX, vy = Config.spawn.grassRunY,
+    })
+end
+
 function Dino.spawnEvent(kind, P, y)
     local def = Data.enemies[kind]
     if not def then return end
     local r = math.random
+
+    if kind == "sauropod" or kind == "ptero" then
+        -- Avoid overlapping encounters while a carpet still lies ahead.
+        for _, e in ipairs(Dino.enemies) do
+            if e.ptero or e.walk then return end
+        end
+        for _, shot in ipairs(Dino.their) do
+            if shot.kind == "poop" and shot.y >= P.y then return end
+        end
+    end
 
     if kind == "comps" then
         local cx = P:futureX(y)
@@ -286,13 +307,6 @@ function Dino.spawnEvent(kind, P, y)
         end
 
     elseif kind == "sauropod" then
-        for _, e in ipairs(Dino.enemies) do
-            if e.ptero or e.walk then return end
-        end
-        for _, shot in ipairs(Dino.their) do
-            if shot.kind == "poop" then return end
-        end
-
         local count = r(1, crossing.maxHerd)
         local firstY = math.max(y, P.y + crossing.minAhead)
         if count > 1 and U.chance(crossing.compsChance) then
@@ -315,14 +329,12 @@ function Dino.spawnEvent(kind, P, y)
         end
 
     elseif kind == "ptero" then
-        for _, e in ipairs(Dino.enemies) do
-            if e.walk then return end
-        end
         -- 拉屎翼龙：整片战场排好落点，但按行列错峰前摇、落下。
         local c = Config.ptero
         local bombs = {}
-        local x0 = P.x - c.width * .5
-        local dx = c.width / math.max(1, c.columns - 1)
+        local dir = U.chance(.5) and 1 or -1
+        local x0 = P.x - dir * c.width * .5
+        local dx = dir * c.width / math.max(1, c.columns - 1)
         local lastAt = 0
         for row = 1, c.rows do
             for col = 1, c.columns do
@@ -337,18 +349,18 @@ function Dino.spawnEvent(kind, P, y)
                 lastAt = math.max(lastAt, at)
             end
         end
-        local leader = add(Dino.enemies, kind, P.x - 13, P.y + 9, def.radius, {
+        local leader = add(Dino.enemies, kind, P.x - dir * 13, P.y + 9, def.radius, {
             sprite = def.sprite, ptero = true, flock = {}, bombs = bombs, dropClock = 0,
-            finishedAt = lastAt + 1.5, speed = c.speed, rotZ = -90,
+            finishedAt = lastAt + 1.5, speed = dir * c.speed, rotZ = -90 * dir,
         })
         local flightScale = Config.dinoScale * Config.mount.groundScale * Config.mount.flightScale
         Host.entity.setScale(leader.id, flightScale, flightScale, 1)
         for rank = 1, c.flockPairs do
             for side = -1, 1, 2 do
-                local dx, dy = -rank * c.flockBack, side * rank * c.flockSide
+                local dx, dy = -dir * rank * c.flockBack, side * rank * c.flockSide
                 local id = Host.entity.new(def.sprite, leader.x + dx, leader.y + dy, -.6)
                 Host.entity.setScale(id, flightScale, flightScale, 1)
-                Host.entity.setRot(id, 0, 0, -90)
+                Host.entity.setRot(id, 0, 0, leader.rotZ)
                 leader.flock[#leader.flock + 1] = { id = id, dx = dx, dy = dy, pose = def.sprite }
             end
         end
@@ -560,7 +572,7 @@ function Dino.update(dt, P, T)
                     spot.dropped = true
                     local s = {
                         kind = "poop", x = spot.x, y = spot.y,
-                        radius = c.radius, t = 0, life = c.poopLife,
+                        radius = c.radius, t = 0,
                         id = Host.entity.new("poop", spot.x, spot.y, 0),
                     }
                     Host.entity.setScale(s.id, c.dropScale, c.dropScale, 1)
@@ -684,8 +696,7 @@ function Dino.update(dt, P, T)
             moveEnt(e)
         end
 
-        -- contact damage (chase/ptero handled above; sleepMount = 睡着的
-        -- 骑乘龙，可射杀但本身无害，1113)
+        -- Sleepers resolve contact after the K swap check in dino_mount.
         if P.alive and not gone and not e.chase and not e.ptero
             and not e.sleepMount
             and P.airborneT <= 0 and P.flyT <= 0 then
@@ -717,12 +728,19 @@ function Dino.update(dt, P, T)
             s.x = s.x + s.vx * dt
             s.y = s.y + s.vy * dt
         end
-        moveEnt(s)
-        local dead = s.t > s.life
-        if not dead and P.alive and P.airborneT <= 0 and P.flyT <= 0
-            and overlaps(s, P) then
-            P:hurt(false)
-            dead = true
+        local dead
+        if s.kind == "poop" then
+            dead = s.y < cull or math.abs(s.x - P.x) > Config.world.cullX
+            local touching = not dead and P.alive and P.airborneT <= 0 and P.flyT <= 0 and overlaps(s, P)
+            if touching and not s.touching then P:hurt(false) end
+            s.touching = touching
+        else
+            moveEnt(s)
+            dead = s.t > s.life
+            if not dead and P.alive and P.airborneT <= 0 and P.flyT <= 0 and overlaps(s, P) then
+                P:hurt(false)
+                dead = true
+            end
         end
         if dead then removeAt(Dino.their, i) else i = i + 1 end
     end

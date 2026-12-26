@@ -1,7 +1,6 @@
 -- DINO IMPACT - riding and dinosaur skills (design doc 1.2.7).
 --
--- Sleeping dinosaurs dot the plain (placed by dino_track). They never hurt
--- the player - walking into one just passes it. Entering C.mount.range shows
+-- Colliding with a sleeping dinosaur hurts. Entering C.mount.range shows
 -- the rope prompt from any direction; K leaps onto it: the new dinosaur bolts
 -- forward, the old one is left standing in place until it leaves the view.
 -- Space fires the current dinosaur's skill (uses reset by energy fruit or by
@@ -13,7 +12,7 @@ local U = require("util")
 local fx = require("fx")
 
 local M = {
-    current = { key = "comps", uses = 1 },
+    current = { key = "comps", uses = 1, stamina = Config.mount.staminaSeconds },
     mountCount = 0,
     prompt = nil,        -- sleeping dino currently mountable (UI reads this)
     strays = {},         -- abandoned dinosaurs, left in place
@@ -25,12 +24,13 @@ local function info() return Data.mounts[M.current.key] end
 
 function M.info()
     local d = info()
-    return { key = M.current.key, label = d.label, uses = M.current.uses, usesMax = d.uses }
+    return { key = M.current.key, label = d.label, uses = M.current.uses, usesMax = d.uses,
+        stamina = M.current.stamina, staminaMax = Config.mount.staminaSeconds }
 end
 
 local function applyMount(key, P)
     local d = Data.mounts[key]
-    M.current = { key = key, uses = d.uses }
+    M.current = { key = key, uses = d.uses, stamina = Config.mount.staminaSeconds }
     P.mountMul = d.speedMul
     P.setMountSprites(d)
     -- 鸭嘴龙：崽替玩家挡刀（1.2.7 护盾），"次数"即崽数
@@ -38,6 +38,7 @@ local function applyMount(key, P)
         P.onShield = function()
             if M.current.uses > 0 then
                 M.current.uses = M.current.uses - 1
+                M.current.skillActive = true
                 fx.event("impact", P.x, P.y, .8)
                 fx.sound("crash", .5)
                 return true
@@ -49,7 +50,7 @@ local function applyMount(key, P)
     end
 end
 
-function M.reset(P)
+function M.reset(P, starter)
     M.mountCount = 0
     M.prompt = nil
     if M.ropeId and Host.entity.exists(M.ropeId) then Host.entity.kill(M.ropeId) end
@@ -58,7 +59,7 @@ function M.reset(P)
         if Host.entity.exists(M.strays[i]) then Host.entity.kill(M.strays[i]) end
         table.remove(M.strays, i)
     end
-    applyMount("comps", P)   -- 开局默认骑乘一只似鸟龙
+    applyMount(starter or "comps", P)
     M.syncChicks(P, true)
 end
 
@@ -75,6 +76,7 @@ function M.useSkill(P)
     local d = info()
     if M.current.uses <= 0 or not d.active then return false end
     M.current.uses = M.current.uses - 1
+    M.current.skillActive = true
     fx.sound(Config.juice.skillSound, .8)
     if d.active == "boost" then
         P:boostSkill(d.boostDur, d.boostMul)
@@ -90,6 +92,17 @@ function M.useSkill(P)
         fx.event("boost", P.x, P.y, 1.2)
     end
     return true
+end
+
+-- Only a skill or shield can start the portrait effect. Other sources of
+-- airtime and invulnerability (springs, swaps, damage) must not trigger it.
+local function skillRunning(P)
+    local d = info()
+    if d.active == "boost" then return P.boostSkillT > 0 end
+    if d.active == "charge" then return P.chargeT > 0 end
+    if d.active == "jump" then return P.airborneT > 0 end
+    if d.active == "fly" then return P.flyT > 0 end
+    return d.passive == "shield" and P.invulnT > 0
 end
 
 function M.tryTakeoff(P, skill)
@@ -181,7 +194,8 @@ function M.update(dt, P, T, takeMount, skill)
         M.ropeId = nil
     end
 
-    -- K: mount
+    -- A successful swap on the last playable frame starts a fresh timer.
+    local previous = M.current
     if M.prompt and takeMount then
         local it = M.prompt
         -- 旧恐龙留在原地，逐渐退出视野
@@ -200,6 +214,27 @@ function M.update(dt, P, T, takeMount, skill)
         P.invulnT = math.max(P.invulnT, .5)
         fx.sound(Config.juice.mountSound, .8)
         fx.event("boost", P.x, P.y, 1)
+    elseif M.prompt and P.airborneT <= 0 and P.flyT <= 0 then
+        -- A successful K swap takes priority over touching the same body.
+        local it = M.prompt
+        if U.dist2(it.x, it.y, P.x, P.y) < (it.radius + P.radius) ^ 2 then
+            if P:hurt(false) == "hurt" then
+                fx.sound(Config.juice.hurtSound, .8)
+                fx.event("impact", it.x, it.y, 1)
+            end
+        end
+    end
+
+    if not P.alive then return end
+    if M.current == previous then
+        -- Active play time includes braking, hit stun and all skills.
+        previous.stamina = previous.stamina - dt
+        if previous.stamina <= 1e-7 then
+            previous.stamina = 0
+            P.alive = false
+            P.deathReason = "Your mount ran out of stamina."
+            return
+        end
     end
 
     -- Space: skill
@@ -213,6 +248,7 @@ function M.update(dt, P, T, takeMount, skill)
     end
 
     passives(P)
+    if M.current.skillActive and not skillRunning(P) then M.current.skillActive = false end
     M.syncChicks(P, false)
 
     -- cull abandoned dinosaurs once they are far behind

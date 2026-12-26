@@ -423,8 +423,22 @@ namespace DinoImpact
             }));
 
             // ----------------------------------------------------------------- ui
+            ui.Set("fitGroup", Fn((s, a) =>
+            {
+                _ui.FitGroup(StrArg(a, 0));
+                return DynValue.Nil;
+            }));
             ui.Set("label", Fn((s, a) =>
             {
+                string face = StrArg(a, 7);
+                if (face == "stat" || face == "badge")
+                {
+                    _ui.SpriteNumber(StrArg(a, 0), FArg(a, 2, .5), FArg(a, 3, .5),
+                        FArg(a, 8, 150), FArg(a, 4, 40), ColorArg(a, 5, Color.white),
+                        DinoPixelArt.NumberGlyphs(face == "badge"));
+                    _ui.SetText(StrArg(a, 0), StrArg(a, 1));
+                    return DynValue.Nil;
+                }
                 _ui.Label(StrArg(a, 0, "label"), StrArg(a, 1, ""), (float)NumArg(a, 2, .5), (float)NumArg(a, 3, .5),
                     (int)NumArg(a, 4, 28), ColorArg(a, 5, Color.white), StrArg(a, 6, "center"));
                 return DynValue.Nil;
@@ -461,8 +475,11 @@ namespace DinoImpact
             {
                 string name = StrArg(a, 0, "button");
                 DynValue cb = a.Count > 6 && a[6].Type == DataType.Function ? a[6] : null;
+                string symbol = StrArg(a, 7);
                 _ui.Button(name, StrArg(a, 1, ""), (float)NumArg(a, 2, .5), (float)NumArg(a, 3, .5),
-                    (float)NumArg(a, 4, 300), (float)NumArg(a, 5, 80), cb);
+                    (float)NumArg(a, 4, 300), (float)NumArg(a, 5, 80), cb,
+                    symbol == "" ? null : DinoPixelArt.Get("Hud/button"),
+                    symbol == "" ? null : DinoPixelArt.Get("Hud/button_" + symbol));
                 return DynValue.Nil;
             }));
             ui.Set("bar", Fn((s, a) =>

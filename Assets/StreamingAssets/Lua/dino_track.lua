@@ -18,6 +18,7 @@ local T = {
     nextEnemy = 0,
     nextChase = 0,
     nextGrove = 0,
+    lastMountY = 0,
     brakeT = 0,          -- 刹车时干扰龙的上门计时（1113）
 }
 
@@ -29,6 +30,7 @@ local function addObstacle(kind, x, y)
     if def.rotZ then Host.entity.setRot(id, 0, 0, def.rotZ) end
     local it = {
         type = "obstacle", kind = kind, class = def.class, low = def.low,
+        halfX = def.halfX, halfY = def.halfY,
         x = x, y = y, radius = def.radius, id = id, dead = false,
     }
     T.items[#T.items + 1] = it
@@ -71,8 +73,7 @@ function T.addObstacle(kind, x, y)
     return addTrackObject(kind == "bush" and "turn_pickup" or kind, x, y)
 end
 
--- sleeping mount dinosaur (1.2.7): walks right past it - it never hurts the
--- player (design change: 可换乘的恐龙不造成伤害); J within C.mount.range swaps.
+-- The swap ring is larger than the physical contact area.
 function T.addSleepDino(mountKey, x, y)
     local m = Data.mounts[mountKey]
     local id = Host.entity.new(m.sleep, x, y, 0)
@@ -82,7 +83,8 @@ function T.addSleepDino(mountKey, x, y)
     local range = Config.mount.range * (height and height / Config.mount.referenceHeight or 1)
     -- Artist mounts pivot 40% above their tail. Place the marker past the head.
     local markerHeight = height and height * .60 + .18 or 1.1 * Config.dinoScale
-    local zid = Host.entity.new(Config.sprites.zzz, x, y + markerHeight, -.4)
+    local markerX = x + .78 * scale
+    local zid = Host.entity.new(Config.sprites.zzz, markerX, y + markerHeight, -.4)
     Host.entity.setOrder(zid, math.floor(-y * 8 + .5) + 1)
     -- 换乘范围圈（反馈1）：圈内按 K 就能换，玩家一眼看到可换位置
     local rid = Host.entity.new(Config.sprites.ring, x, y, -.15)
@@ -91,7 +93,8 @@ function T.addSleepDino(mountKey, x, y)
     -- Ground marker stays behind animals crossing its far edge.
     Host.entity.setOrder(rid, math.floor(-(y + range) * 8) - 1)
     local it = {
-        type = "mount", range = range, markerHeight = markerHeight, kind = mountKey, class = "mount", mount = true,
+        type = "mount", range = range, markerHeight = markerHeight, markerX = markerX,
+        kind = mountKey, class = "mount", mount = true,
         x = x, y = y, radius = .95, id = id, zzz = zid, ring = rid, dead = false,
     }
     T.items[#T.items + 1] = it
@@ -127,6 +130,11 @@ function T.isBlocked(x, y)
     return false
 end
 
+local function blocksFruitLane(it, x, y)
+    return math.abs(it.x - x) < it.radius + (it.halfX or 0) + 1.4
+        and math.abs((it.hitY or it.y) - y) < it.radius + (it.halfY or 0) + 4
+end
+
 function T.spawnGroveField(cx, y)
     local layout = U.choice(GF.layouts)
     local facing = U.chance(.5) and -1 or 1
@@ -135,25 +143,34 @@ function T.spawnGroveField(cx, y)
     for _, node in ipairs(layout) do
         local sprite, scale = node[3], node[4]
         local px, py = cx + facing * node[1] * stretch, y + node[2]
-        local id = Host.entity.new(sprite, px, py, 0)
-        Host.entity.setScale(id, scale, scale, 1)
-        Host.entity.setFlip(id, facing < 0, false)
         local crown = {
             type = "obstacle", kind = sprite, class = "block", low = false,
             x = px, y = py, hitY = py + GF.hitOffset[sprite] * scale,
-            radius = GF.radius * scale, id = id, dead = false, field = true,
+            radius = GF.radius * scale, scale = scale, dead = false, field = true,
         }
         field.crowns[#field.crowns + 1] = crown
         field.depth = math.max(field.depth, crown.hitY + crown.radius + .65 - y)
     end
-    -- Existing sleeping mounts remain available when a field is placed.
+    -- Validate the footprint before spawning any part of the grove.
+    for _, it in ipairs(T.items) do
+        if it.type == "fruit" then
+            for _, crown in ipairs(field.crowns) do
+                if blocksFruitLane(crown, it.x, it.y) then return end
+            end
+        end
+    end
     for i = #T.items, 1, -1 do
         local it = T.items[i]
         if not it.field and it.type ~= "mount" and insideGrove(field, it.x, it.y) then
             removeItemAt(i)
         end
     end
-    for _, crown in ipairs(field.crowns) do T.items[#T.items + 1] = crown end
+    for _, crown in ipairs(field.crowns) do
+        crown.id = Host.entity.new(crown.kind, crown.x, crown.y, 0)
+        Host.entity.setScale(crown.id, crown.scale, crown.scale, 1)
+        Host.entity.setFlip(crown.id, facing < 0, false)
+        T.items[#T.items + 1] = crown
+    end
     T.fields[#T.fields + 1] = field
     return field
 end
@@ -213,29 +230,56 @@ local function spawnEggRow(P, y)
     end
 end
 
+local function spawnFruitRow(cx, y)
+    local x = cx + (math.random() * 2 - 1) * 3.5
+    -- Leave room to approach and leave, including when a grove is nearby.
+    for _, it in ipairs(T.items) do
+        if not it.dead and (it.class == "block" or it.mount) and blocksFruitLane(it, x, y) then return end
+    end
+    if not T.addFruit(U.chance(.55) and "fruit_energy" or "fruit_life", x, y) then return end
+    local side = U.chance(.5) and 1 or -1
+    for _, node in ipairs(U.choice(Data.fruitLayouts)) do
+        local ox, oy = x + side * node[2], y + node[3]
+        if not T.isBlocked(ox, oy) then addObstacle(node[1], ox, oy) end
+    end
+end
+
+local function spawnGrass(x, y)
+    local tuft = addObstacle("grass_tuft", x, y)
+    tuft.hiding = U.chance(S.grassDinoChance)
+    if U.chance(S.grassClusterChance) then
+        for i = 1, math.random(4, 9) do
+            local ox, oy = x + (i % 3 - 1) * 1.1, y + math.ceil(i / 3) * .72
+            ox = ox + math.random() * .5 - .25
+            if not T.isBlocked(ox, oy) then addObstacle("grass_tuft", ox, oy) end
+        end
+    end
+end
+
 local function spawnObstacleRow(P, y)
     local cx = P:futureX(y)
     -- 睡觉的恐龙：换乘点（也当阻拦物处理）
-    if U.chance(S.sleepChance) then
+    local due = y - T.lastMountY >= S.mountGapLimit
+    if due or U.chance(S.sleepChance) then
         local key = U.pick(Data.mountWeights)
         local sx = cx + (math.random() * 2 - 1) * 3.5
-        if not T.isBlocked(sx, y) then T.addSleepDino(key, sx, y) end
-        return
-    end
-    -- 道具果实：单个出现、周围障碍偏多（1.2.4 (2)(3)）
-    if U.chance(S.fruitChance) then
-        local fruitKey = U.chance(.55) and "fruit_energy" or "fruit_life"
-        local fx0 = cx + (math.random() * 2 - 1) * 3.5
-        if T.isBlocked(fx0, y) then return end
-        T.addFruit(fruitKey, fx0, y)
-        for i = 1, 4 do
-            local ang = (i / 4) * U.tau + math.random()
-            local ox = fx0 + math.cos(ang) * 2.4
-            local oy = y + math.sin(ang) * 1.6
-            if not T.isBlocked(ox, oy) then
-                addTrackObject(U.pick(Data.obstacleWeights), ox, oy)
+        if due then
+            -- Keep the guaranteed swap near the predicted route, outside tree crowns.
+            for _, offset in ipairs({ 2.5, -2.5, 0, 4, -4 }) do
+                if not T.isBlocked(cx + offset, y) then
+                    sx = cx + offset
+                    break
+                end
             end
         end
+        if not T.isBlocked(sx, y) then
+            T.addSleepDino(key, sx, y)
+            T.lastMountY = y
+        end
+        return
+    end
+    if U.chance(S.fruitChance) then
+        spawnFruitRow(cx, y)
         return
     end
     -- 密度上调：一行 2~4 个（原来 1~3）；阻拦类仍贴脸放，保证撞得实
@@ -248,7 +292,8 @@ local function spawnObstacleRow(P, y)
         local x = cx + (math.random() * 2 - 1) * spread
         local oy = y + (i - 1) * .9
         if not T.isBlocked(x, oy) and not eggNear(x, oy) then
-            addTrackObject(kind, x, oy)
+            if kind == "grass_tuft" then spawnGrass(x, oy)
+            else addTrackObject(kind, x, oy) end
         end
     end
 end
@@ -275,7 +320,8 @@ function T.reset(P)
     for i = 1, 3 do T.addEgg(P.x - 1.2 + (i - 1) * 1.2, P.y + 5.5) end
     T.addLightning(P.x, P.y + S.safeStart - 3)
     -- 开局默认骑乘似鸟龙在 UI 上说明；路上先给一只睡觉的三角龙当教学换乘点
-    T.addSleepDino("trike", P.x + 3.2, P.y + S.safeStart + 6)
+    T.lastMountY = P.y + S.safeStart + 6
+    T.addSleepDino("trike", P.x + 3.2, T.lastMountY)
 end
 
 -- ------------------------------------------------------------------ collisions
@@ -283,8 +329,14 @@ local function isTreeBlock(it)
     return it.field or it.kind == "tree"
 end
 
+function T.closestPoint(it, x, y)
+    local cx, cy = it.x, it.hitY or it.y
+    if it.halfX then cx = cx + U.clamp(x - cx, -it.halfX, it.halfX) end
+    if it.halfY then cy = cy + U.clamp(y - cy, -it.halfY, it.halfY) end
+    return cx, cy
+end
+
 local function hitObstacle(it, P)
-    if it.mount then return end   -- 睡觉的恐龙：无害，径直路过（换乘走 J）
     if it.class == "block" then
         -- 滞空/飞行期间无视一切障碍：既不受伤，也不能被碰撞圈推回去，
         -- 否则翼龙技能会被小树林的大片碰撞圈挡住。
@@ -314,24 +366,18 @@ local function hitObstacle(it, P)
             return
         end
         -- 其他阻拦型障碍不消失，但把玩家沿法线推出，避免卡在碰撞体里
-        local iy = it.hitY or it.y
-        local d = U.dist(P.x, P.y, it.x, iy)
+        local ix, iy = T.closestPoint(it, P.x, P.y)
+        local d = U.dist(P.x, P.y, ix, iy)
         local rr = it.radius + P.radius
         if d < rr then
             local k = (rr - d) / math.max(d, .001)
-            P.x = P.x + (P.x - it.x) * k
+            P.x = P.x + (P.x - ix) * k
             P.y = P.y + (P.y - iy) * k
             P:extendInvuln(Config.run.postHit)
         end
-    elseif it.class == "confuse" then
+    elseif it.class == "slow" then
         it.dead = true
-        if P:applyEffect("confuse") then
-            fx.sound("tick", .5)
-            fx.event("sparkle", P.x, P.y + .8, .9)
-        end
-    else
-        it.dead = true
-        P:applyEffect(it.class)   -- slow / jump
+        P:applyEffect(it.class)
     end
 end
 
@@ -401,16 +447,20 @@ function T.update(dt, P)
             or not Host.entity.exists(it.id)
 
         if not remove then
-            local iy = it.hitY or it.y
-            local overlap = U.dist2(P.x, P.y, it.x, iy)
-                < (P.radius + it.radius) ^ 2
+            local ix, iy = T.closestPoint(it, P.x, P.y)
+            local dist2 = U.dist2(P.x, P.y, ix, iy)
+            local overlap = dist2 < (P.radius + it.radius) ^ 2
+            if it.hiding and canCollect and P.airborneT <= 0 and dist2 < S.grassTrigger ^ 2 then
+                it.hiding = false
+                if dist2 > S.grassMinDistance ^ 2 then Dino.flushGrass(it.x, it.y, P) end
+            end
             if overlap and isTreeBlock(it) then treeOverlap = true end
             if it.type == "mount" and it.zzz and Host.entity.exists(it.zzz) then
-                Host.entity.setPos(it.zzz, it.x, it.y + it.markerHeight + math.sin(now * 2 + it.y) * .08, -.4)
+                Host.entity.setPos(it.zzz, it.markerX, it.y + it.markerHeight + math.sin(now * 2 + it.y) * .08, -.4)
                 Host.entity.setOrder(it.zzz, math.floor(-it.y * 8 + .5) + 1)
             end
             if it.type == "mount" and it.ring and Host.entity.exists(it.ring) then
-                local k = it.range * 2 * (1 + .035 * math.sin(now * 2.2 + it.y))
+                local k = it.range * 2 * (1 + .008 * math.sin(now * 2.2 + it.y))
                 Host.entity.setScale(it.ring, k, k, 1)
             end
             if it.baseY then
@@ -418,7 +468,19 @@ function T.update(dt, P)
                 it.y = dy
                 Host.entity.setPos(it.id, it.x, dy, 0)
             end
-            if overlap then
+            if it.class == "turn" or it.class == "confuse" or it.class == "jump" then
+                -- Latch proximity even while airborne so braking on a spring
+                -- cannot launch the rider again on landing.
+                if overlap and not it.touching and canCollect and P.airborneT <= 0 then
+                    if it.class == "turn" then
+                        P:forceTurn()
+                        fx.sound("tick", .5)
+                    elseif P:applyEffect(it.class) and it.class == "confuse" then
+                        fx.sound("tick", .5)
+                    end
+                end
+                it.touching = overlap
+            elseif overlap then
                 if it.type == "egg" and canCollect then
                     it.dead = true
                     remove = true
@@ -432,12 +494,6 @@ function T.update(dt, P)
                     P:collectLightning()
                     fx.sound("boost", .9)
                     fx.event("boost", P.x, P.y, 1.1)
-                elseif it.type == "turn_pickup" and canCollect then
-                    it.dead = true
-                    remove = true
-                    P:forceTurn()
-                    fx.sound("tick", .5)
-                    fx.event("sparkle", it.x, it.y, .65)
                 elseif it.type == "fruit" and canCollect then
                     it.dead = true
                     remove = true
@@ -450,11 +506,10 @@ function T.update(dt, P)
                         fx.event("boost", it.x, it.y, 1)
                     end
                     if T.onPickup then T.onPickup(it.kind) end
-                elseif it.type == "obstacle" then
-                    -- 只结算重叠最深的一个障碍；命中后立即移除，避免卡死
+                elseif it.type == "obstacle" and it.class ~= "grass" then
+                    -- Only resolve the deepest solid contact.
                     local rr = P.radius + it.radius
-                    local over = rr * rr
-                        - U.dist2(P.x, P.y, it.x, iy)
+                    local over = rr * rr - dist2
                     if over > deepestOver then
                         deepest, deepestOver = it, over
                     end
