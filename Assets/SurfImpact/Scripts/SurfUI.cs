@@ -288,7 +288,7 @@ namespace SurfImpact
 
         public void SetIcon(string name, Sprite sprite)
         {
-            if (_entries.TryGetValue(name, out Entry e) && e.kind == "icon")
+            if (_entries.TryGetValue(name, out Entry e) && (e.kind == "icon" || e.kind == "button"))
                 e.image.sprite = sprite;
         }
 

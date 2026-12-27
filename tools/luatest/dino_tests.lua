@@ -60,10 +60,32 @@ local function startLive()
 end
 
 io.write("boot / menu\n")
+local musicEnabled
+host.audio.music = function(on) musicEnabled = on end
+local ambienceEnabled
+host.audio.ambient = function(on) ambienceEnabled = on end
 Game.init()
+check(musicEnabled == false, "the title screen starts with background music disabled")
+check(ambienceEnabled == false, "the ambient noise loop stays silent")
 check(Game.state == "menu", "boots into menu")
 check(host._debug.visible().menu_bg == true, "cover visible at startup")
 check(countEntities() > 5, "scenery spawned")
+check(host._debug.icons().menu_title == "Hud/title_logo", "title uses the illustrated wordmark")
+step(.01, { down = true })
+step(.01, { confirm = true })
+check(Game.state == "settings" and host._debug.visible().settings_sound
+    and not host._debug.visible().menu_start, "keyboard opens settings from the title")
+host._debug.click("settings_sound")
+check(host.muted and host._debug.icons().settings_sound == "Hud/popup_sound_off", "settings mutes sound")
+step(.01, { mute = true })
+check(not host.muted and not musicEnabled and host._debug.icons().settings_sound == "Hud/popup_sound_on",
+    "unmuting effects keeps the music off and updates the sound button")
+host._debug.click("settings_music")
+check(musicEnabled and not host.muted and host.save.getInt("music") == 1
+    and host._debug.icons().pause_music == "Hud/popup_music_on", "music preference syncs to pause")
+host._debug.click("settings_music")
+step(.01, { back = true })
+check(Game.state == "menu" and not host._debug.visible().settings_card, "Escape closes settings")
 
 io.write("choose a starting dinosaur\n")
 do
@@ -199,10 +221,20 @@ steps(8, .05)
 check(host._debug.visible().results_bg == true, "results overlay appears")
 
 io.write("results show the four stats (1.2.2)\n")
-local t1 = host._debug.texts().results_d1 or ""
-local t2 = host._debug.texts().results_d2 or ""
-check(t1:find("DISTANCE") and t1:find("EGGS"), "distance + eggs line")
-check(t2:find("KILLS") and t2:find("MOUNTS"), "kills + mounts line")
+do
+    local texts = host._debug.texts()
+    check(host._debug.icons().results_title == "Hud/popup_over" and host._debug.visible().results_card,
+        "game over uses the illustrated result dialog")
+    check(texts.results_distance == math.floor(P.distance + .5) .. " m"
+        and texts.results_eggs == tostring(P.eggs), "distance and egg counters")
+    check(texts.results_kills == tostring(D.kills) and texts.results_mounts == tostring(M.mountCount),
+        "kill and mount counters")
+    steps(14, .05)
+    check(texts.results_score == require("util").comma(Game.score), "animated score reaches the final value")
+    step(.05, { right = true })
+    step(.05, { confirm = true })
+    check(Game.state == "menu" and not host._debug.visible().results_card, "results home button returns to menu")
+end
 
 io.write("archery (1.2.3)\n")
 startFresh()
@@ -397,12 +429,21 @@ check(D.kills == 1, "the second arrow downs it")
 io.write("obstacle effect classes (1.2.5)\n")
 startFresh()
 do
+    local footprints = 0
+    for _, entry in ipairs(Data.obstacleWeights) do
+        if entry[1] == "footprint" then footprints = footprints + 1 end
+    end
+    check(footprints == 0 and not Game.debugSpawnObstacle("footprint", P.x, P.y),
+        "footprint pits are absent from random rows and the obstacle registry")
+    local beforeGrass = P.speed()
     local grass = Game.debugSpawnObstacle("grass_tuft", P.x, P.y)
     step(.05)
-    check(P.slowT == 0 and Host.entity.exists(grass.id), "grass stays in place without slowing the rider")
+    check(P.speed() >= beforeGrass and Host.entity.exists(grass.id), "grass stays in place without slowing the rider")
     local occupied = Game.debugSpawnObstacle("grass_tuft", P.x, P.y + 3.5)
     occupied.hiding = true
     steps(4, .05, { stop = true })
+    check(#D.enemies == 0 and occupied.warningT > 0, "occupied grass gives advance warning")
+    steps(5, .05, { stop = true })
     local animal = D.enemies[1]
     check(#D.enemies == 1 and (animal.kind == "comps" or animal.kind == "trike"
         or animal.kind == "ankylo" or animal.kind == "para") and animal.x > occupied.x,
@@ -417,6 +458,48 @@ do
     P.flyT, P.x = 0, P.x + 4
     check(P.speed() == P.cruiseSpeed(), "leaving the pond immediately restores speed")
 end
+io.write("grass ambush, sleeping marker, and spring crossing\n")
+startFresh()
+do
+    local shelter = T.spawnGrassAmbush(P.x + 2.8, P.y + 6)
+    local sleeper = Game.debugSpawnMount("trike", P.x - 5, P.y + 9)
+    local entities = host._debug.entities()
+    check(entities[shelter.id].scale[1] >= 1.8 and not D.enemies[2], "ambush starts as a large visible grass patch")
+    steps(4, .05, { stop = true })
+    check(shelter.warningT and entities[shelter.id].rot[3] ~= 0 and not D.enemies[2], "grass shakes before spawning the attacker")
+    local sleepSprite = entities[sleeper.zzz].sprite
+    steps(6, .05, { stop = true })
+    local dein = D.enemies[2]
+    check(dein and dein.kind == "dein" and dein.emergeT and math.abs(dein.x - shelter.x) < 1.1
+        and #D.their == 0, "the Deinonychus runs from the grass before it can shoot")
+    check(entities[sleeper.zzz].sprite ~= sleepSprite and entities[sleeper.zzz].sprite:match("^zzz_"),
+        "a sleeping mount cycles rising Z frames")
+end
+startFresh()
+do
+    local crossing = T.spawnSpringCrossing(P.x, P.y + 8)
+    check(crossing and #T.items == 15 and not T.addEgg(P.x, crossing.y + 1),
+        "three spring pads lead into two full rows and the launch lane is reserved")
+    P.mountMul = Data.mounts.ankylo.speedMul
+    local hp = P.hp
+    steps(70, .04)
+    check(P.y > crossing.y + 5 and P.hp == hp, "the slowest mount clears both log rows on a spring")
+    check(not T.spawnSpringCrossing(P.x, crossing.y + 1), "the director cannot stack overlapping courses")
+end
+startFresh()
+do
+    local crossing = T.spawnSpringCrossing(P.x, P.y + 8)
+    P.x = crossing.x + 5.4
+    steps(55, .04)
+    check(P.hp < Config.run.hpStart and P.y < crossing.y + 3,
+        "crossing the central logs without using a spring causes a collision")
+end
+startFresh()
+do
+    Game.debugSpawnObstacle("mushroom", P.x + 3, P.y)
+    step(.05, { stop = true })
+    check(P.confuseT > 0, "the red mycelium applies confusion near the sides of its wider footprint")
+end
 startFresh()
 Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 P.heading = 2
@@ -430,7 +513,13 @@ check(P.heading ~= 0, "the pickup turns a centered rider immediately during effe
 startFresh()
 do
     local red = Game.debugSpawnObstacle("mushroom", P.x, P.y)
-    steps(25, .05, { stop = true })
+    step(.05, { stop = true })
+    local star = host._debug.entities()[P.stars[1]]
+    local x, y, mist = star.x, star.y, red.mistFrame
+    steps(4, .05, { stop = true })
+    check(#P.stars == 3 and x ~= star.x and y ~= star.y, "three stars orbit the rider during confusion")
+    check(Host.entity.exists(red.mist) and red.mistFrame ~= mist, "the spore effect animates above the carpet")
+    steps(20, .05, { stop = true })
     check(P.confuseT > 0 and P.confuseT < 1.5 and P.starsId and Host.entity.exists(red.id),
         "red mushrooms remain and show stars without refreshing confusion during one contact")
 end
@@ -549,9 +638,12 @@ local turnHit = Game.debugSpawnObstacle("turn_pickup", P.x, P.y)
 step(.05)
 do
     local turned = P.heading
+    local star = P.stars[1]
     check(turnHit.class == "turn" and P.starsId and Host.entity.exists(turnHit.id),
         "blue mushrooms stay and show stars on contact")
     steps(22, .05, { stop = true })
+    check(not Host.entity.exists(star) and Host.entity.exists(turnHit.mist),
+        "turn stars disappear while the blue mushroom keeps releasing spores")
     check(not P.starsId and P.heading == turned, "blue stars fade and braking does not repeatedly steer")
     P.x = turnHit.x + 3
     step(.05, { stop = true })
@@ -559,6 +651,7 @@ do
     step(.05, { stop = true })
     check(P.heading == -turned, "a fresh contact can trigger the same mushrooms again")
     startFresh()
+    check(not Host.entity.exists(turnHit.mist), "reset clears spore effects")
     local pad = Game.debugSpawnObstacle("spring", P.x, P.y)
     steps(25, .05, { stop = true })
     check(P.airborneT == 0 and Host.entity.exists(pad.id), "landing on the same spring does not loop")
@@ -573,6 +666,7 @@ io.write("obstacle silhouettes and open fruit lanes\n")
 do
     for _, sample in ipairs({
         { "log_h", 0, .92, .65, 0 }, { "log_v", .92, 0, 0, .65 },
+        { "log_up", -1, 1, 1, 1 }, { "log_down", 1, 1, -1, 1 },
         { "rock", 1.15, 0, .8, 0 }, { "rock_small", .97, 0, .65, 0 },
     }) do
         startFresh()
@@ -1550,6 +1644,19 @@ startFresh()
 steps(10, .05)
 step(.05, { pause = true })
 check(Game.state == "paused", "escape pauses")
+check(host._debug.visible().pause_card and host._debug.icons().pause_title == "Hud/popup_paused",
+    "pause opens the illustrated dialog")
+step(.05, { up = true })
+step(.05, { confirm = true })
+step(.05, { right = true })
+step(.05, { confirm = true })
+check(musicEnabled and host.muted and host.save.getInt("muteEffects") == 1
+    and host._debug.icons().settings_sound == "Hud/popup_sound_off",
+    "pause toggles music and effects independently and saves the choices")
+host._debug.click("pause_music")
+host._debug.click("pause_sound")
+check(not musicEnabled and not host.muted and Game.state == "paused",
+    "both controls work by mouse without resuming the game")
 steps(10, .05, { pause = false })
 step(.05, { pause = true })
 check(Game.state == "playing", "escape resumes")
@@ -1719,11 +1826,10 @@ io.write("skill portrait feedback\n")
 do
     local icons, visible = host._debug.icons(), host._debug.visible()
     local function showing(key)
-        return visible.hud_expression and visible.hud_skill_glow
-            and icons.hud_expression == "Hud/active_" .. key
+        return not icons.hud_expression and visible.hud_skill_glow and icons.hud_mount == "Hud/" .. key
     end
     local function resting()
-        return not visible.hud_expression and not visible.hud_skill_glow
+        return not visible.hud_skill_glow
     end
     for _, key in ipairs({ "comps", "trike", "ankylo", "dein", "trex", "pter" }) do
         startFresh()
@@ -1731,15 +1837,15 @@ do
         step(.05, { stop = true, mount = true })
         check(resting(), key .. " swap protection alone does not light the portrait")
         step(.05, { stop = true, skill = true })
-        check(showing(key) and icons.hud_mount == "Hud/" .. key, key .. " skill shows its matching expression")
+        check(showing(key), key .. " skill glows behind the normal portrait")
         Game.pause()
-        check(resting(), key .. " hides both skill layers on pause")
+        check(resting(), key .. " hides the skill glow on pause")
         Game.resume()
-        check(showing(key), key .. " restores its active portrait on resume")
+        check(showing(key), key .. " restores the skill glow on resume")
         local d = Data.mounts[key]
         local duration = d.boostDur or d.chargeDur or d.jumpDur or d.flyDur
         steps(math.ceil(duration / .05) + 1, .05, { stop = true })
-        check(resting(), key .. " returns to its normal portrait when the skill ends")
+        check(resting(), key .. " glow ends with its skill")
     end
     startFresh()
     Game.debugSpawnMount("para", P.x, P.y + 2)
@@ -1750,7 +1856,7 @@ do
     check(showing("para") and M.current.uses == 1, "a chick taking the hit lights the shield portrait")
     step(.05, { up = true })
     steps(28, .05)
-    check(resting(), "the shield expression ends with protection")
+    check(resting(), "the shield glow ends with protection")
     startFresh()
     Game.debugSpawnMount("dein", P.x, P.y + 2)
     step(.05, { mount = true, stop = true })

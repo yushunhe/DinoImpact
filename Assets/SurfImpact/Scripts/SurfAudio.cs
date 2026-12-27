@@ -16,15 +16,15 @@ namespace SurfImpact
         float _ambientGain = .38f;
         bool _muted;
 
-        public static SurfAudio Build(AudioClip theme = null)
+        public static SurfAudio Build(AudioClip theme = null, bool playMusic = true)
         {
             var go = new GameObject("Audio");
             var audio = go.AddComponent<SurfAudio>();
-            audio.Init(theme);
+            audio.Init(theme, playMusic);
             return audio;
         }
 
-        void Init(AudioClip theme)
+        void Init(AudioClip theme, bool playMusic)
         {
             _sfx = gameObject.AddComponent<AudioSource>();
             _sfx.playOnAwake = false;
@@ -45,7 +45,7 @@ namespace SurfImpact
             // Keep the jungle whistles behind the softer orchestral instruments.
             if (theme != null) _ambientGain = .075f;
             _ambient.volume = theme != null ? _ambientGain * _master : .30f;
-            _music.Play();
+            if (playMusic) _music.Play();
             _ambient.Play();
         }
 
@@ -77,6 +77,12 @@ namespace SurfImpact
             _master = Mathf.Clamp01(v);
             if (_music != null) _music.volume = .32f * _master;
             if (_ambient != null) _ambient.volume = _ambientGain * _master;
+        }
+
+        public void SetEffectsMuted(bool muted)
+        {
+            _sfx.mute = muted;
+            _ambient.mute = muted;
         }
 
         public void SetMuted(bool muted)

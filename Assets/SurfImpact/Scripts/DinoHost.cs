@@ -123,7 +123,7 @@ namespace DinoImpact
             _ground.sortingOrder = -30000;
 
             _fx = SurfParticles.Build(_camera.transform);
-            _audio = SurfAudio.Build(Resources.Load<AudioClip>("Dino/DawnInFernValley"));
+            _audio = SurfAudio.Build(Resources.Load<AudioClip>("Dino/DawnInFernValley"), playMusic: false);
             _audio.SetAmbient(true);
 
             SyncVisuals();
@@ -476,10 +476,11 @@ namespace DinoImpact
                 string name = StrArg(a, 0, "button");
                 DynValue cb = a.Count > 6 && a[6].Type == DataType.Function ? a[6] : null;
                 string symbol = StrArg(a, 7);
+                bool illustrated = symbol.StartsWith("title_") || symbol.StartsWith("popup_");
                 _ui.Button(name, StrArg(a, 1, ""), (float)NumArg(a, 2, .5), (float)NumArg(a, 3, .5),
                     (float)NumArg(a, 4, 300), (float)NumArg(a, 5, 80), cb,
-                    symbol == "" ? null : DinoPixelArt.Get("Hud/button"),
-                    symbol == "" ? null : DinoPixelArt.Get("Hud/button_" + symbol));
+                    symbol == "" ? null : DinoPixelArt.Get(illustrated ? "Hud/" + symbol : "Hud/button"),
+                    symbol == "" || illustrated ? null : DinoPixelArt.Get("Hud/button_" + symbol));
                 return DynValue.Nil;
             }));
             ui.Set("bar", Fn((s, a) =>
@@ -520,6 +521,16 @@ namespace DinoImpact
                 _ui.SetScale(StrArg(a, 0, ""), sx, FArg(a, 2, sx));
                 return DynValue.Nil;
             }));
+            if (Application.platform != RuntimePlatform.WebGLPlayer)
+                ui.Set("quit", Fn((s, a) =>
+                {
+#if UNITY_EDITOR
+                    UnityEditor.EditorApplication.isPlaying = false;
+#else
+                    Application.Quit();
+#endif
+                    return DynValue.Nil;
+                }));
             if (Application.platform == RuntimePlatform.WindowsPlayer)
             {
                 ui.Set("windowSize", Fn((s, a) => DynValue.NewString(
@@ -549,7 +560,7 @@ namespace DinoImpact
             }));
             audio.Set("mute", Fn((s, a) =>
             {
-                _audio?.SetMuted(BoolArg(a, 0, true));
+                _audio?.SetEffectsMuted(BoolArg(a, 0, true));
                 return DynValue.Nil;
             }));
             audio.Set("volume", Fn((s, a) =>
@@ -645,7 +656,7 @@ namespace DinoImpact
                 AlignShadow(data);
             }
             else if (kind.StartsWith("dino_") || kind.StartsWith("mount_") || kind.StartsWith("enemy_")
-                     || kind.StartsWith("rider") || kind == "rock" || kind == "rock_small" || kind == "log")
+                     || kind.StartsWith("rider") || kind.StartsWith("rock") || kind == "log")
                 sr.sharedMaterial = _uprightMaterial;
             Sort(data);
             _entities[id] = data;

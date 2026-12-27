@@ -67,7 +67,6 @@ C.feather = {
 
 -- 1.2.5 obstacle effect durations / multipliers (all "你来定" values).
 C.effects = {
-    slowDur   = 2.0,  slowMul  = .55,   -- 脚印坑
     pondMul   = .65,                    -- 只在池塘水面上减速
     turnStarDur = .5,
     confuseDur = 2.5,                   -- 蘑菇丛：A/D 对调
@@ -222,9 +221,17 @@ C.spawn = {
     fruitChance = .20,
     grassDinoChance = .30,
     grassClusterChance = .45,
-    grassTrigger = 4,
+    rockClusterChance = .38,
+    grassTrigger = 8,
     grassMinDistance = 2,
+    grassShelterScale = 1.9,
+    grassWarning = .38,
     grassRunX = 3.5, grassRunY = 1.2,
+    crossingChance = .38,
+    crossingStart = 24,
+    crossingHalfWidth = 9.8,
+    crossingNear = 2.4,
+    crossingFar = 5,
     mountGapLimit = 60,    -- After this many forward units, reserve the next clear row for a mount.
     sleepChance = .34,     -- 换乘点（同上：随障碍行减半）
     lightningChance = .18, -- chance per obstacle slot to place a lightning pickup
@@ -295,7 +302,7 @@ C.sprites = {
     riderIdle = { [0] = "rider_idle_0", "rider_idle_1", "rider_idle_2", "rider" },
     riderShoot = { [0] = "rider_shoot_0", "rider_shoot_1", "rider_shoot_2", "rider_shoot_3" },
     arrow = "arrow",
-    zzz = "zzz",
+    zzz = "zzz_0",
     rope = "rope_prompt",
     ring = "mount_ring",  -- 睡觉龙脚下的换乘范围圈（反馈1）
 }

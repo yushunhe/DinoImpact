@@ -4,6 +4,7 @@
 local Config = require("dino_config")
 local Data = require("dino_data")
 local Dino = require("dino_dinos")
+local World = require("dino_world")
 local U = require("util")
 local fx = require("fx")
 
@@ -13,6 +14,7 @@ local GF = Config.groveField
 local T = {
     items = {},          -- obstacles / items / sleeping dinos
     fields = {},         -- 小树林的树冠占地范围
+    crossings = {},
     nextObstacle = 0,
     nextEgg = 0,
     nextEnemy = 0,
@@ -27,12 +29,25 @@ local function addObstacle(kind, x, y)
     local def = Data.obstacles[kind]
     if not def then return nil end
     local id = Host.entity.new(def.sprite, x, y, 0)
-    if def.rotZ then Host.entity.setRot(id, 0, 0, def.rotZ) end
+    if def.tint then Host.entity.setColor(id, def.tint) end
     local it = {
         type = "obstacle", kind = kind, class = def.class, low = def.low,
-        halfX = def.halfX, halfY = def.halfY,
-        x = x, y = y, radius = def.radius, id = id, dead = false,
+        x = x, y = y, radius = def.radius, depth = def.depth, id = id, dead = false,
     }
+    if def.halfLength then
+        local angle = def.rotZ * U.rad
+        it.axisX, it.axisY = math.cos(angle), math.sin(angle)
+        it.halfLength = def.halfLength
+        it.halfX = math.abs(it.axisX) * it.halfLength
+        it.halfY = math.abs(it.axisY) * it.halfLength
+        Host.entity.setRot(id, 0, 0, def.rotZ)
+    end
+    if def.mist then
+        it.mist = Host.entity.new("spores_0", x, y, -.1)
+        Host.entity.setColor(it.mist, def.mist)
+        if def.mistScaleX then Host.entity.setScale(it.mist, def.mistScaleX, def.mistScaleY, 1) end
+        Host.entity.setOrder(it.mist, math.floor(-y * 8 + .5) + 1)
+    end
     T.items[#T.items + 1] = it
     return it
 end
@@ -110,6 +125,7 @@ local function removeItemAt(i)
     if it.id and Host.entity.exists(it.id) then Host.entity.kill(it.id) end
     if it.zzz and Host.entity.exists(it.zzz) then Host.entity.kill(it.zzz) end
     if it.ring and Host.entity.exists(it.ring) then Host.entity.kill(it.ring) end
+    if it.mist and Host.entity.exists(it.mist) then Host.entity.kill(it.mist) end
     table.remove(T.items, i)
 end
 
@@ -126,6 +142,10 @@ end
 function T.isBlocked(x, y)
     for _, field in ipairs(T.fields) do
         if insideGrove(field, x, y) then return true end
+    end
+    for _, zone in ipairs(T.crossings) do
+        if math.abs(x - zone.x) < S.crossingHalfWidth
+            and y >= zone.y - S.crossingNear and y <= zone.y + S.crossingFar then return true end
     end
     return false
 end
@@ -152,6 +172,13 @@ function T.spawnGroveField(cx, y)
         field.depth = math.max(field.depth, crown.hitY + crown.radius + .65 - y)
     end
     -- Validate the footprint before spawning any part of the grove.
+    for _, zone in ipairs(T.crossings) do
+        for _, crown in ipairs(field.crowns) do
+            if math.abs(crown.x - zone.x) < S.crossingHalfWidth + crown.radius
+                and crown.hitY > zone.y - S.crossingNear - crown.radius
+                and crown.hitY < zone.y + S.crossingFar + crown.radius then return end
+        end
+    end
     for _, it in ipairs(T.items) do
         if it.type == "fruit" then
             for _, crown in ipairs(field.crowns) do
@@ -244,15 +271,84 @@ local function spawnFruitRow(cx, y)
     end
 end
 
-local function spawnGrass(x, y)
+local function addTuft(x, y, hiding)
     local tuft = addObstacle("grass_tuft", x, y)
-    tuft.hiding = U.chance(S.grassDinoChance)
-    if U.chance(S.grassClusterChance) then
-        for i = 1, math.random(4, 9) do
-            local ox, oy = x + (i % 3 - 1) * 1.1, y + math.ceil(i / 3) * .72
-            ox = ox + math.random() * .5 - .25
-            if not T.isBlocked(ox, oy) then addObstacle("grass_tuft", ox, oy) end
+    if hiding or U.chance(.5) then Host.entity.setSprite(tuft.id, "grass_broad") end
+    local scale = hiding and S.grassShelterScale or .78 + math.random() * .43
+    tuft.scale, tuft.hiding = scale, hiding
+    Host.entity.setScale(tuft.id, scale, scale, 1)
+    if hiding then Host.entity.setColor(tuft.id, "#DEEAA8") end
+    Host.entity.setFlip(tuft.id, U.chance(.5), false)
+    return tuft
+end
+
+local function spawnGrass(x, y)
+    addTuft(x, y, U.chance(S.grassDinoChance))
+    if not U.chance(S.grassClusterChance) then return end
+    local angle = math.random() * U.tau
+    for i = 1, math.random(2, 9) do
+        -- Scatter around a single hiding spot, with more room on the outer ring.
+        angle = angle + 2.4 + math.random() * .35
+        local r = math.sqrt(i) * 1.34
+        local ox, oy = x + math.cos(angle) * r, y + math.sin(angle) * r * .7
+        if not T.isBlocked(ox, oy) and not eggNear(ox, oy) then addTuft(ox, oy) end
+    end
+end
+
+function T.spawnGrassAmbush(x, y)
+    if T.isBlocked(x, y) or eggNear(x, y) or World.onPond(x, y) then return end
+    return addTuft(x, y, "dein")
+end
+
+local function spawnEnemyEvent(kind, P, y)
+    if kind == "dein" and U.chance(.5) then
+        local x = P:futureX(y) + (U.chance(.5) and 2.8 or -2.8)
+        if T.spawnGrassAmbush(x, y) then return end
+    end
+    Dino.spawnEvent(kind, P, y)
+end
+
+function T.spawnSpringCrossing(x, y)
+    -- Reserve the launch lane and landing area before placing either row.
+    for _, it in ipairs(T.items) do
+        if not it.dead and math.abs(it.x - x) < S.crossingHalfWidth + it.radius + (it.halfX or 0)
+            and (it.hitY or it.y) > y - S.crossingNear - it.radius - (it.halfY or 0)
+            and (it.hitY or it.y) < y + S.crossingFar + it.radius + (it.halfY or 0) then return end
+    end
+    for _, dx in ipairs({ -8, -4, 0, 4, 8 }) do
+        for _, dy in ipairs({ -1, 1.8, 3.5, 5 }) do
+            if T.isBlocked(x + dx, y + dy) or World.onPond(x + dx, y + dy) then return end
         end
+    end
+    local zone = { x = x, y = y }
+    T.crossings[#T.crossings + 1] = zone
+    for i = -1, 1 do addObstacle("spring", x + i * 2.4, y) end
+    for i = -2, 2 do
+        local stagger = i % 2 * .24
+        local near = addObstacle("log_h", x + i * 3.48, y + 1.8 + stagger)
+        local far = addObstacle("log_h", x + i * 3.48 + .42, y + 3.5 - stagger)
+        Host.entity.setFlip(near.id, i % 2 == 0, false)
+        Host.entity.setFlip(far.id, i % 2 ~= 0, false)
+    end
+    addObstacle("rock_pair", x - 5.8, y + 2.7)
+    addObstacle("rock_pair", x + 5.8, y + 2.7)
+    return zone
+end
+
+local function spawnRocks(kind, x, y)
+    local rock = addObstacle(kind, x, y)
+    Host.entity.setFlip(rock.id, U.chance(.5), false)
+    if not U.chance(S.rockClusterChance) then return end
+    local angle = math.random() * U.tau
+    for i = 1, math.random(1, 2) do
+        local ox, oy = x + math.cos(angle) * 1.1, y + math.sin(angle) * .86
+        if not T.isBlocked(ox, oy) and not eggNear(ox, oy) then
+            local small = addObstacle("rock_small", ox, oy)
+            local scale = .69 + math.random() * .3
+            Host.entity.setScale(small.id, scale, scale, 1)
+            small.radius = small.radius * scale
+        end
+        angle = angle + 1.6 + math.random()
     end
 end
 
@@ -282,6 +378,7 @@ local function spawnObstacleRow(P, y)
         spawnFruitRow(cx, y)
         return
     end
+    if y >= S.crossingStart and U.chance(S.crossingChance) and T.spawnSpringCrossing(cx, y) then return end
     -- 密度上调：一行 2~4 个（原来 1~3）；阻拦类仍贴脸放，保证撞得实
     local count = math.random(2, U.chance(.45) and 4 or 3)
     for i = 1, count do
@@ -293,7 +390,12 @@ local function spawnObstacleRow(P, y)
         local oy = y + (i - 1) * .9
         if not T.isBlocked(x, oy) and not eggNear(x, oy) then
             if kind == "grass_tuft" then spawnGrass(x, oy)
-            else addTrackObject(kind, x, oy) end
+            elseif kind == "rock" or kind == "rock_small" or kind == "rock_pair" then spawnRocks(kind, x, oy)
+            elseif kind ~= "mushroom" or (not T.isBlocked(x, oy - obstacle.depth)
+                and not T.isBlocked(x, oy + obstacle.depth)
+                and not T.isBlocked(x - obstacle.radius, oy) and not T.isBlocked(x + obstacle.radius, oy)) then
+                addTrackObject(kind, x, oy)
+            end
         end
     end
 end
@@ -302,11 +404,13 @@ function T.clear()
     for i = 1, #T.items do
         local it = T.items[i]
         if Host.entity.exists(it.id) then Host.entity.kill(it.id) end
+        if it.mist then Host.entity.kill(it.mist) end
         if it.zzz and Host.entity.exists(it.zzz) then Host.entity.kill(it.zzz) end
         if it.ring and Host.entity.exists(it.ring) then Host.entity.kill(it.ring) end
     end
     T.items = {}
     T.fields = {}
+    T.crossings = {}
 end
 
 function T.reset(P)
@@ -331,8 +435,11 @@ end
 
 function T.closestPoint(it, x, y)
     local cx, cy = it.x, it.hitY or it.y
-    if it.halfX then cx = cx + U.clamp(x - cx, -it.halfX, it.halfX) end
-    if it.halfY then cy = cy + U.clamp(y - cy, -it.halfY, it.halfY) end
+    if it.halfLength then
+        local along = (x - cx) * it.axisX + (y - cy) * it.axisY
+        along = U.clamp(along, -it.halfLength, it.halfLength)
+        cx, cy = cx + along * it.axisX, cy + along * it.axisY
+    end
     return cx, cy
 end
 
@@ -375,9 +482,6 @@ local function hitObstacle(it, P)
             P.y = P.y + (P.y - iy) * k
             P:extendInvuln(Config.run.postHit)
         end
-    elseif it.class == "slow" then
-        it.dead = true
-        P:applyEffect(it.class)
     end
 end
 
@@ -404,7 +508,7 @@ function T.update(dt, P)
     while T.nextEnemy < ahead do
         local ex = P:futureX(T.nextEnemy)
         if U.chance(S.enemyChance) and not T.isBlocked(ex, T.nextEnemy) then
-            Dino.spawnEvent(U.pick(Data.enemyWeights), P, T.nextEnemy)
+            spawnEnemyEvent(U.pick(Data.enemyWeights), P, T.nextEnemy)
         end
         T.nextEnemy = T.nextEnemy + 11 + math.random() * 9
     end
@@ -422,7 +526,7 @@ function T.update(dt, P)
             T.brakeT = g[1] + math.random() * (g[2] - g[1])
             local by = P.y + 5 + math.random() * 7
             if not T.isBlocked(P:futureX(by), by) then
-                Dino.spawnEvent(U.pick(Data.enemyWeights), P, by)
+                spawnEnemyEvent(U.pick(Data.enemyWeights), P, by)
             end
         end
     else
@@ -436,6 +540,10 @@ function T.update(dt, P)
         if f.y + f.depth < cull then table.remove(T.fields, i) end
     end
     local cullX = Config.world.cullX
+    for j = #T.crossings, 1, -1 do
+        local zone = T.crossings[j]
+        if zone.y + S.crossingFar < cull or math.abs(zone.x - P.x) > cullX then table.remove(T.crossings, j) end
+    end
     local i = 1
     local deepest, deepestOver = nil, 0
     local treeOverlap = false
@@ -447,17 +555,43 @@ function T.update(dt, P)
             or not Host.entity.exists(it.id)
 
         if not remove then
+            if it.mist then
+                local frame = math.floor(now * 14 + it.x * 3 + it.y) % 24
+                if frame ~= it.mistFrame then
+                    it.mistFrame = frame
+                    Host.entity.setSprite(it.mist, "spores_" .. frame)
+                end
+            end
             local ix, iy = T.closestPoint(it, P.x, P.y)
             local dist2 = U.dist2(P.x, P.y, ix, iy)
             local overlap = dist2 < (P.radius + it.radius) ^ 2
-            if it.hiding and canCollect and P.airborneT <= 0 and dist2 < S.grassTrigger ^ 2 then
-                it.hiding = false
-                if dist2 > S.grassMinDistance ^ 2 then Dino.flushGrass(it.x, it.y, P) end
+            if it.depth then
+                overlap = ((P.x - ix) / (it.radius + P.radius)) ^ 2
+                    + ((P.y - iy) / (it.depth + P.radius)) ^ 2 < 1
+            end
+            if it.hiding then
+                if canCollect and P.airborneT <= 0 and dist2 < S.grassTrigger ^ 2 then
+                    it.warningT = it.warningT or 0
+                end
+                if it.warningT then
+                    it.warningT = it.warningT + dt
+                    Host.entity.setRot(it.id, 0, 0, 8 * math.sin(it.warningT * 37))
+                    if it.warningT >= S.grassWarning then
+                        Host.entity.setRot(it.id, 0, 0, 0)
+                        if canCollect and dist2 > S.grassMinDistance ^ 2 then
+                            Dino.flushGrass(it.x, it.y, P, it.hiding == "dein" and "dein" or nil)
+                        end
+                        it.hiding, it.warningT = nil, nil
+                    end
+                end
             end
             if overlap and isTreeBlock(it) then treeOverlap = true end
             if it.type == "mount" and it.zzz and Host.entity.exists(it.zzz) then
-                Host.entity.setPos(it.zzz, it.markerX, it.y + it.markerHeight + math.sin(now * 2 + it.y) * .08, -.4)
-                Host.entity.setOrder(it.zzz, math.floor(-it.y * 8 + .5) + 1)
+                local frame = math.floor((now + it.y * .13) * 10) % 18
+                if it.sleepFrame ~= frame then
+                    it.sleepFrame = frame
+                    Host.entity.setSprite(it.zzz, "zzz_" .. frame)
+                end
             end
             if it.type == "mount" and it.ring and Host.entity.exists(it.ring) then
                 local k = it.range * 2 * (1 + .008 * math.sin(now * 2.2 + it.y))
@@ -519,6 +653,7 @@ function T.update(dt, P)
 
         if remove then
             Host.entity.kill(it.id)
+            if it.mist then Host.entity.kill(it.mist) end
             if it.zzz and Host.entity.exists(it.zzz) then Host.entity.kill(it.zzz) end
             if it.ring and Host.entity.exists(it.ring) then Host.entity.kill(it.ring) end
             table.remove(T.items, i)

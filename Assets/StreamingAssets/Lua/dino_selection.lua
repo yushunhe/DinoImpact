@@ -40,6 +40,7 @@ local function choose(i)
     end
     Host.ui.setPos("pick_glow", 110 / 1920, (198 + (i - 1) * 112) / 1080)
     Host.ui.setIcon("pick_run", d.run[1])
+    Host.ui.setScale("pick_run", key == "trex" and .72 or 1)
     Host.ui.setIcon("pick_emblem", "Hud/emblem_" .. key)
     Host.ui.setText("pick_title", d.label)
     Host.ui.setText("pick_skill", d.skillName)

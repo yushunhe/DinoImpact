@@ -41,7 +41,7 @@ namespace DinoImpact
                 pivot = new Vector2(.5f, .14f);
             else if (name == "rock" || name == "rock_small" || name == "log" ||
                      name == "pebble" ||
-                     name == "grass_tuft" || name == "footprint" ||
+                     name == "grass_tuft" ||
                      name == "mushroom" || name == "spring" || name == "poop" || name == "poop_shadow")
                 pivot = new Vector2(.5f, .3f);
             // 植被素材（Assets/Resources/Dino/*.png，来源 Assets/Art/gemini）：
@@ -87,6 +87,38 @@ namespace DinoImpact
             }
         }
 
+        // Top-left bounds in the original PNGs. Scale to whole imported pixels
+        // so platform texture limits don't shift the cuts or world dimensions.
+        static Sprite PropSprite(string name, int x, int y, int w, int h, float width, float pivotY = .5f)
+        {
+            return CutSprite(name, "Dino/jungle_props", 1254, 1254, x, y, w, h, width, pivotY);
+        }
+
+        static Sprite CutSprite(string name, string sheet, int sheetWidth, int sheetHeight,
+            int x, int y, int w, int h, float width = 12f, float pivotY = .5f)
+        {
+            Texture2D texture = Resources.Load<Texture2D>(sheet);
+            if (texture == null) return Missing();
+            float sx = (float)texture.width / sheetWidth;
+            float sy = (float)texture.height / sheetHeight;
+            Rect rect = Rect.MinMaxRect(Mathf.Round(x * sx), texture.height - Mathf.Round((y + h) * sy),
+                Mathf.Round((x + w) * sx), texture.height - Mathf.Round(y * sy));
+            var sprite = Sprite.Create(texture, rect, new Vector2(.5f, pivotY), rect.width / width,
+                0, SpriteMeshType.FullRect);
+            sprite.name = name;
+            return sprite;
+        }
+
+        static Sprite PopupArt(string name, int x, int y, int w, int h)
+        {
+            return CutSprite(name, "Dino/Hud/popup_art", 1774, 887, x, y, w, h);
+        }
+
+        static Sprite PopupControl(string name, int x, int y, int w, int h)
+        {
+            return CutSprite(name, "Dino/Hud/popup_controls", 1254, 1254, x, y, w, h);
+        }
+
         static Sprite Build(string name)
         {
             switch (name)
@@ -96,9 +128,24 @@ namespace DinoImpact
                 case "dino_run1": return Dino(2);
                 case "shadow": return Shadow();
                 case "egg": return Egg();
-                case "rock": return Rock();
-                case "rock_small": return Rock(true);
-                case "log": return Log();
+                case "Hud/title_start": return CutSprite(name, "Dino/Hud/title_buttons", 1262, 1246, 18, 70, 1226, 382);
+                case "Hud/title_settings": return CutSprite(name, "Dino/Hud/title_buttons", 1262, 1246, 18, 460, 1226, 382);
+                case "Hud/title_quit": return CutSprite(name, "Dino/Hud/title_buttons", 1262, 1246, 18, 850, 1226, 382);
+                case "Hud/popup_paused": return PopupArt(name, 15, 12, 850, 348);
+                case "Hud/popup_over": return PopupArt(name, 894, 0, 862, 360);
+                case "Hud/popup_resume": return PopupArt(name, 6, 363, 868, 258);
+                case "Hud/popup_retry": return PopupArt(name, 895, 363, 868, 258);
+                case "Hud/popup_restart": return PopupArt(name, 6, 623, 868, 258);
+                case "Hud/popup_menu": return PopupArt(name, 895, 623, 868, 258);
+                case "Hud/popup_music_on": return PopupControl(name, 6, 124, 619, 239);
+                case "Hud/popup_music_off": return PopupControl(name, 626, 124, 619, 239);
+                case "Hud/popup_sound_on": return PopupControl(name, 6, 365, 619, 253);
+                case "Hud/popup_sound_off": return PopupControl(name, 626, 365, 619, 253);
+                case "Hud/popup_home": return PopupControl(name, 365, 666, 511, 507);
+                case "rock": return PropSprite(name, 32, 95, 357, 262, 2.45f);
+                case "rock_pair": return PropSprite(name, 433, 97, 365, 252, 2.35f);
+                case "rock_small": return PropSprite(name, 883, 949, 303, 176, 1.56f);
+                case "log": return PropSprite(name, 835, 157, 404, 130, 4.15f, .42f);
                 case "bush": return Bush();
                 case "tree": return Tree();
                 case "fern": return Fern();
@@ -109,19 +156,19 @@ namespace DinoImpact
                 case "ground_swamp": return GroundSwamp();
                 case "ground_path": return GroundPath();
                 case "rider": return Rider();
-                case "zzz": return Zzz();
                 case "arrow": return ArrowArt();
                 case "feather_hostile": return Feather();
                 case "poop": return Poop();
                 case "poop_shadow": return PoopShadow();
-                case "grass_tuft": return GrassTuft();
-                case "footprint": return Footprint();
+                case "grass_tuft": return PropSprite(name, 21, 501, 360, 273, 2.45f, .33f);
+                case "grass_broad": return PropSprite(name, 431, 441, 385, 350, 2.25f, .33f);
                 case "lightning": return Lightning();
-                case "turn_pickup": return Mushroom(true);
-                case "dizzy_stars": return DizzyStars();
+                case "turn_pickup": return PropSprite(name, 451, 926, 318, 222, 3.18f, .35f);
+                case "dizzy_stars": return DizzyOrbit();
+                case "dizzy_star": return DizzyStar();
                 case "charge_impact": return ChargeImpact();
-                case "mushroom": return Mushroom(false);
-                case "spring": return Spring();
+                case "mushroom": return CutSprite(name, "Dino/encounter_props", 2172, 724, 922, 151, 1230, 445, 9.8f, .48f);
+                case "spring": return CutSprite(name, "Dino/encounter_props", 2172, 724, 40, 98, 592, 520, 2.925f, .4f);
                 case "fruit_energy": return EnergyFruit();
                 case "fruit_life": return LifeFruit();
                 case "rope_prompt": return Rope();
@@ -130,8 +177,11 @@ namespace DinoImpact
                 case "Hud/skill_glow": return SkillGlow();
                 case "Hud/selection_field": return SelectionField();
             }
+            if (name.StartsWith("zzz_") && int.TryParse(name.Substring(4), out int sleepFrame))
+                return SleepZzz(name, sleepFrame);
+            if (name.StartsWith("spores_") && int.TryParse(name.Substring(7), out int phase))
+                return SporeMist(phase);
             if (name.StartsWith("Hud/emblem_")) return SkillEmblem(name);
-            if (name.StartsWith("Hud/active_")) return SkillExpression(name);
             if (name.StartsWith("Hud/button")) return MenuButton(name);
             if (name.StartsWith("Hud/white_arrows_") || name.StartsWith("Hud/blue_arrows_"))
                 return QuiverFeathers(name, name[name.Length - 1] - '0', name.StartsWith("Hud/blue_"));
@@ -273,116 +323,6 @@ namespace DinoImpact
         }
 
         // -------------------------------------------------------------- obstacles
-
-        // Rows run from the crown to the ground. Digits select a palette swatch
-        // and dots leave the canvas clear. Keep the original canvas and pivot so
-        // both log orientations still turn about the same point.
-        static void PaintRows(Canvas canvas, Color32[] palette, params string[] rows)
-        {
-            for (int row = 0; row < rows.Length; row++)
-            {
-                string pixels = rows[row];
-                for (int x = 0; x < pixels.Length; x++)
-                {
-                    if (pixels[x] != '.')
-                        canvas.Set(x, canvas.H - 1 - row, palette[pixels[x] - '0']);
-                }
-            }
-        }
-
-        static Sprite Rock(bool small = false)
-        {
-            var c = new Canvas(small ? 18 : 24, small ? 15 : 20);
-            // Forest shade, slate faces, warm sunlit edges, then two lichen tones.
-            var stone = new[] {
-                Hex("#414643"), Hex("#515956"), Hex("#626c69"), Hex("#79827a"),
-                Hex("#92998b"), Hex("#adaf98"), Hex("#687649"), Hex("#889558")
-            };
-            if (small)
-            {
-                // A low, chipped slab with a long light-catching lip.
-                PaintRows(c, stone,
-                    ".", ".", ".",
-                    "........44443",
-                    "......445544433",
-                    "....444443333332",
-                    "...44333333222221",
-                    "..333322224432221",
-                    ".2344444333222111",
-                    ".3222222222111110",
-                    "..21111111111000",
-                    "...11000000000");
-            }
-            else
-            {
-                // Broad upper shelf and a shaded shoulder split by a seam.
-                PaintRows(c, stone,
-                    ".", ".",
-                    ".........444433",
-                    ".......445554443",
-                    "......44444443333",
-                    ".....44443333333443",
-                    "....7443332222244333",
-                    "...774333222224332222",
-                    "...663332222233222221",
-                    "..63333222222322222211",
-                    "..33333222221132222111",
-                    ".233334444311122211111",
-                    ".234443333322211111110",
-                    ".223333322222211111110",
-                    "..2222222222111111100",
-                    "...22111111111110000",
-                    ".....1111100000000",
-                    "........00000");
-            }
-            // A split across the lit face, moss and flecks at the foot.
-            if (!small)
-            {
-                c.Line(11, 16, 9, 13, 1, stone[2]);
-                c.Line(9, 13, 12, 11, 1, stone[1]);
-                c.Line(12, 11, 11, 9, 1, stone[1]);
-                c.Rect(16, 5, 4, 2, stone[6]);
-                c.Rect(17, 7, 3, 1, stone[7]);
-            }
-            c.Line(4, 6, 7, 7, 1, stone[5]);
-            c.Rect(5, 4, 2, 1, stone[6]);
-            return c.ToSprite(small ? "rock_small" : "rock", 15f, new Vector2(.5f, .5f));
-        }
-
-        static Sprite Log()
-        {
-            var c = new Canvas(32, 16);
-            // First five swatches are the live tree fern's bark ramp. The pale
-            // fibres appear only at the break; moss follows a single damp ridge.
-            var bark = new[] {
-                Hex("#4c3426"), Hex("#66452e"), Hex("#805336"), Hex("#975e3b"),
-                Hex("#ac744a"), Hex("#c69561"), Hex("#d5ae78"), Hex("#33582e"),
-                Hex("#5b8540"), Hex("#88a452")
-            };
-            PaintRows(c, bark,
-                "......32",
-                ".......32............32",
-                "..43....32..........321...43",
-                "...342..432.....98843223343453",
-                "....344223433398887333444445653",
-                ".3322343334988873333223322456552",
-                "...12343338773333222122332456352",
-                ".....223332333222433333222455452",
-                "...33223322221443332221122453531",
-                ".332212332344333222111222243531",
-                "....122212222222112222211123321",
-                "...2211.1221111122221111101221",
-                "..321....1112222111110000011",
-                ".21.......01111100000",
-                "...........00000");
-            c.Ellipse(27, 8, 4, 5, bark[0]);
-            c.Ellipse(27, 8, 3, 4, bark[6]);
-            c.Ellipse(27, 8, 2, 3, bark[3]);
-            c.Ellipse(27, 8, 1, 2, bark[5]);
-            c.Line(8, 10, 16, 12, 2, bark[7]);
-            c.Line(9, 11, 16, 13, 1, bark[9]);
-            return c.ToSprite("log", 16f, new Vector2(.5f, .5f));
-        }
 
         static Sprite Bush()
         {
@@ -716,24 +656,29 @@ namespace DinoImpact
             return c.ToSprite("rider", 30f, new Vector2(.5f, .1f));
         }
 
-        static Sprite Zzz()
+        static Sprite SleepZzz(string name, int frame)
         {
-            var c = new Canvas(38, 28);
-            void Z(int x, int y, int size)
+            var c = new Canvas(48, 42);
+            for (int i = 0; i < 3; i++)
             {
+                float age = (frame + i * 6) % 18 / 18f;
+                int x = Mathf.RoundToInt(4 + 26 * age);
+                int y = Mathf.RoundToInt(4 + 23 * age);
+                int size = Mathf.RoundToInt(6 + 5 * age);
+                byte alpha = (byte)(255 * Mathf.Min(Mathf.Clamp01(age * 9), Mathf.Clamp01((1 - age) * 3.5f)));
                 for (int width = 5; width >= 3; width -= 2)
                 {
                     Color32 ink = Hex(width == 5 ? "#18334E" : "#ECFEFF");
+                    ink.a = alpha;
                     c.Line(x, y + size, x + size, y + size, width, ink);
                     c.Line(x + size, y + size, x, y, width, ink);
                     c.Line(x, y, x + size, y, width, ink);
                 }
-                c.Line(x, y - 1, x + size, y - 1, 1, Hex("#74D5ED"));
+                var cyan = Hex("#74D5ED");
+                cyan.a = alpha;
+                c.Line(x, y - 1, x + size, y - 1, 1, cyan);
             }
-            Z(2, 3, 6);
-            Z(13, 8, 7);
-            Z(25, 14, 10);
-            return c.ToSprite("zzz", 22f, new Vector2(.5f, .5f));
+            return c.ToSprite(name, 25f, new Vector2(.3f, .35f));
         }
 
         // Each number face has one atlas. Narrow glyphs have their
@@ -883,6 +828,12 @@ namespace DinoImpact
                         c.Triangle(6, 11, 14, 18, 22, 11, gold);
                         c.Rect(13, 6, 3, 4, bronze);
                         c.Line(8, 13, 14, 17, 1, light);
+                        break;
+                    case "Hud/button_sound":
+                        c.Rect(8, 9, 4, 5, mint);
+                        c.Triangle(10, 11, 15, 17, 15, 5, light);
+                        c.Line(17, 14, 19, 11, 1, gold);
+                        c.Line(19, 11, 17, 8, 1, gold);
                         break;
                     case "Hud/button_window":
                         c.Rect(8, 7, 13, 9, mint);
@@ -1118,90 +1069,6 @@ namespace DinoImpact
             return c.ToSprite("Hud/skill_glow", 120f, new Vector2(.5f, .5f));
         }
 
-        // Transparent expression layer registered to the original 88px portraits.
-        // Coordinates here run down from the top left of each painted head.
-        static Sprite SkillExpression(string name)
-        {
-            var c = new Canvas(88, 88);
-            var ink = Hex("#241421");
-            var shine = Hex("#FFFADB");
-            void Eye(int x, int y, float r)
-            {
-                y = c.H - y;
-                c.Ellipse(x, y, r + 1, r + 1, ink);
-                c.Ellipse(x, y, r, r, Hex("#A34618"));
-                c.Ellipse(x, y - .6f, r - .5f, r - .7f, Hex("#F49523"));
-                c.Ellipse(x, y - r * .39f, r * .79f, r * .56f, Hex("#FFDF68"));
-                c.Ellipse(x - .7f, y, r * .53f, r * .78f, ink);
-                c.Ellipse(x - r * .44f, y + r * .43f, r * .28f, r * .28f, shine);
-                c.Set(x + 1, y - 2, shine);
-            }
-            // The upper jaw follows the existing beak. Hinge the lower jaw
-            // below it, with a bright lip and tongue inside the dark opening.
-            void Mouth(int tipX, int tipY, int jointX, int jointY, int gap, int bend,
-                string lipColor, bool teeth = false)
-            {
-                var lip = Hex(lipColor);
-                var throat = Hex("#59192C");
-                var tongue = Hex("#E76665");
-                var upper = Hex("#351326");
-                var lower = Hex("#923238");
-                for (int x = tipX; x <= jointX; x++)
-                {
-                    float t = (float)(x - tipX) / (jointX - tipX);
-                    int top = 87 - Mathf.RoundToInt(Mathf.Lerp(tipY, jointY, t) + bend * 4 * t * (1 - t));
-                    int depth = Mathf.RoundToInt(gap * (1 - t) * Mathf.Min(1, (x - tipX + 1) / 5f));
-                    int bottom = top - depth;
-                    c.Rect(x, bottom - 1, 1, depth + 2, ink);
-                    if (depth < 3) continue;
-                    c.Rect(x, bottom + 1, 1, depth - 1, throat);
-                    c.Set(x, bottom, lip);
-                    c.Set(x, top - 1, upper);
-                    if (depth >= 5)
-                    {
-                        c.Rect(x, bottom + 1, 1, 2, lower);
-                        if (t > .15f) c.Set(x, bottom + 2, tongue);
-                    }
-                    if (teeth && depth > 4 && (x - tipX) % 5 < 3)
-                        c.Rect(x, top - 2, 1, 2, shine);
-                    if (teeth && depth > 5 && (x - tipX) % 5 == 1) c.Set(x, top - 3, shine);
-                }
-            }
-            switch (name)
-            {
-                case "Hud/active_comps":
-                    Eye(41, 41, 5.5f);
-                    Mouth(9, 66, 43, 51, 10, 0, "#E8AB6F");
-                    break;
-                case "Hud/active_trike":
-                    Eye(40, 41, 4.5f);
-                    Eye(19, 41, 2.7f);
-                    Mouth(25, 64, 48, 57, 9, 2, "#C28B36");
-                    break;
-                case "Hud/active_ankylo":
-                    Eye(49, 37, 4.8f);
-                    Mouth(23, 62, 55, 57, 10, 1, "#D28A46");
-                    break;
-                case "Hud/active_dein":
-                    Eye(44, 35, 5.6f);
-                    Mouth(12, 61, 51, 42, 13, 4, "#FFDFB8", true);
-                    break;
-                case "Hud/active_trex":
-                    Eye(41, 31, 6.8f);
-                    Mouth(9, 59, 43, 48, 14, 3, "#F6994E", true);
-                    break;
-                case "Hud/active_pter":
-                    Eye(55, 34, 4.5f);
-                    Mouth(6, 75, 57, 43, 10, 3, "#F6A32D");
-                    break;
-                case "Hud/active_para":
-                    Eye(39, 40, 5);
-                    Mouth(7, 62, 43, 52, 9, 1, "#FFB868");
-                    break;
-            }
-            return c.ToSprite(name, 88f, new Vector2(.5f, .5f));
-        }
-
         static Sprite StaminaFrame()
         {
             var c = new Canvas(116, 14);
@@ -1301,39 +1168,6 @@ namespace DinoImpact
             return c.ToSprite("poop_shadow", 22f, new Vector2(.5f, .3f));
         }
 
-        static Sprite GrassTuft()
-        {
-            var c = new Canvas(36, 24);
-            c.Ellipse(18, 5, 15, 4, Hex("#244822"));
-            for (int i = 0; i < 13; i++)
-            {
-                int x = 6 + i * 2, tip = x + (i % 3 - 1) * 5;
-                int y = 12 + (i * 7 % 11);
-                c.Triangle(x - 4, 4, tip, y, x + 3, 5, Hex("#184E32"));
-                c.Triangle(x - 2, 5, tip, y - 2, x + 2, 5, Hex("#398449"));
-                c.Line(x, 6, tip, y - 3, 1, Hex(i % 2 == 0 ? "#ACD958" : "#69B84E"));
-            }
-            for (int i = 0; i < 7; i++)
-                c.Triangle(3 + i * 4, 3, 1 + i * 5, 9 + i % 3, 9 + i * 4, 3, Hex("#78AF3C"));
-            return c.ToSprite("grass_tuft", 20f, new Vector2(.5f, .33f));
-        }
-
-        static Sprite Footprint()
-        {
-            var c = new Canvas(20, 26);
-            Color32 pit = Hex("#315B26"), rim = Hex("#22401A"), pad = Hex("#1C3517");
-            c.Ellipse(10f, 8f, 5.5f, 5.5f, rim);
-            c.Ellipse(10f, 8f, 4.6f, 4.6f, pit);
-            for (int i = 0; i < 3; i++)
-            {
-                float a = (i - 1) * .7f - 1.5708f;
-                float tx = 10 + Mathf.Cos(a) * 9f, ty = 17 + Mathf.Sin(a) * 7f;
-                c.Ellipse(tx, ty, 2.6f, 3.4f, rim);
-                c.Ellipse(tx, ty, 1.9f, 2.6f, pad);
-            }
-            return c.ToSprite("footprint", 20f, new Vector2(.5f, .5f));
-        }
-
         static Sprite Lightning()
         {
             var c = new Canvas(28, 30);
@@ -1359,23 +1193,76 @@ namespace DinoImpact
             return c.ToSprite("lightning", 18f, new Vector2(.5f, .5f));
         }
 
-        static Sprite DizzyStars()
+        static Sprite DizzyOrbit()
         {
-            var c = new Canvas(44, 20);
-            void Star(int x, int y, int s)
+            var c = new Canvas(112, 42);
+            for (int i = 0; i < 360; i++)
             {
-                for (int r = s; r >= s - 1; r--)
-                {
-                    Color32 ink = Hex(r == s ? "#7A3A13" : "#FFDB36");
-                    c.Triangle(x, y + r, x - r * .7f, y - r * .8f, x + r, y + r * .25f, ink);
-                    c.Triangle(x, y + r, x + r * .7f, y - r * .8f, x - r, y + r * .25f, ink);
-                }
-                c.Rect(x - 2, y, 2, 2, Hex("#FFFFE4"));
+                float a = i * Mathf.Deg2Rad;
+                int x = Mathf.RoundToInt(56 + 48 * Mathf.Cos(a));
+                int y = Mathf.RoundToInt(21 + 12 * Mathf.Sin(a));
+                c.Rect(x, y, 2, 2, new Color32(255, 212, 51, 163));
+                if (i % 120 < 72)
+                    c.Set(x, y + 2, new Color32(255, 252, 184, 232));
             }
-            Star(7, 8, 6);
-            Star(22, 12, 8);
-            Star(37, 8, 6);
-            return c.ToSprite("dizzy_stars", 23f, new Vector2(.5f, .5f));
+            return c.ToSprite("dizzy_stars", 48f, new Vector2(.5f, .5f));
+        }
+
+        static Sprite DizzyStar()
+        {
+            var c = new Canvas(32, 32);
+            for (int radius = 15; radius >= 12; radius -= 3)
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    float a = i * Mathf.PI / 5;
+                    float b = (i + 1) * Mathf.PI / 5;
+                    float r = i % 2 == 0 ? radius : radius * .51f;
+                    float s = i % 2 == 0 ? radius * .51f : radius;
+                    c.Triangle(16, 16, 16 + r * Mathf.Sin(a), 16 + r * Mathf.Cos(a),
+                        16 + s * Mathf.Sin(b), 16 + s * Mathf.Cos(b),
+                        Hex(radius == 15 ? "#813B14" : i < 5 ? "#FFB312" : "#FFE531"));
+                }
+            }
+            c.Line(12, 18, 16, 20, 2, Hex("#FFFDDD"));
+            return c.ToSprite("dizzy_star", 52f, new Vector2(.5f, .5f));
+        }
+
+        // One translucent, tintable set of frames for both mushroom species.
+        static Sprite SporeMist(int phase)
+        {
+            var c = new Canvas(96, 96);
+            float t = phase / 24f;
+            for (int i = 0; i < 4; i++)
+            {
+                float height = i == 1 || i == 2 ? 85 : 68;
+                for (int y = 5; y < height + 5; y++)
+                {
+                    float f = (y - 5) / height;
+                    float a = f * 9 + i * 2 - t * Mathf.PI * 2;
+                    float x = 15 + i * 22 + Mathf.Sin(a) * (3 + f * 4) + 2 * Mathf.Sin(a * 2);
+                    float strength = Mathf.Sin(f * Mathf.PI) * (.62f + .38f * Mathf.Cos(a + i));
+                    float width = 3 + 5 * f;
+                    for (int u = Mathf.FloorToInt(x - width); u <= x + width; u++)
+                    {
+                        float falloff = Mathf.Clamp01(1 - Mathf.Abs(u - x) / width);
+                        float opacity = strength * falloff * falloff;
+                        c.Set(u, y, new Color32(255, 255, 255, (byte)(opacity * 182)));
+                    }
+                }
+            }
+            for (int i = 0; i < 22; i++)
+            {
+                float f = (t + i * .137f) % 1;
+                int x = 8 + (i * 31 % 78) + Mathf.RoundToInt(5 * Mathf.Sin(f * 6 + i));
+                int y = 5 + (int)(f * (48 + i % 5 * 9));
+                byte alpha = (byte)(255 * Mathf.Sin(f * Mathf.PI));
+                var sparkle = new Color32(255, 255, 255, alpha);
+                int size = i % 4 == 0 ? 2 : 1;
+                c.Rect(x - size, y, 2 * size + 1, 1, sparkle);
+                c.Rect(x, y - size, 1, 2 * size + 1, sparkle);
+            }
+            return c.ToSprite("spores_" + phase, 28f, new Vector2(.5f, .16f));
         }
 
         static Sprite ChargeImpact()
@@ -1397,55 +1284,6 @@ namespace DinoImpact
             }
             c.Line(25, 56, 39, 56, 2, gleam);
             return c.ToSprite("charge_impact", 36f, new Vector2(.5f, .65f));
-        }
-
-        static Sprite Mushroom(bool blue)
-        {
-            var c = new Canvas(34, 28);
-            Color32 edge = Hex(blue ? "#10254A" : "#511B29");
-            Color32 dark = Hex(blue ? "#154BBE" : "#AE2034");
-            Color32 cap = Hex(blue ? "#319AFF" : "#F64237");
-            Color32 cream = Hex("#FFF6D6");
-            void Cap(int x, int y, int r)
-            {
-                c.Rect(x - 3, y - r, 6, r, edge);
-                c.Rect(x - 2, y - r + 1, 4, r, Hex("#DBB180"));
-                c.Rect(x - 2, y - r + 1, 2, r - 1, cream);
-                c.Ellipse(x, y, r, r * .74f, edge);
-                c.Ellipse(x, y, r - 1, r * .74f - 1, dark);
-                c.Ellipse(x, y + 1, r - 1, r * .55f, cap);
-                c.Ellipse(x - r * .37f, y + 2, r * .23f, r * .19f, cream);
-                c.Rect(x + 1, y + 3, 2, 2, cream);
-                c.Rect(x + r / 2, y, 2, 2, cream);
-            }
-            c.Ellipse(17, 4, 14, 3, Hex("#285331"));
-            Cap(17, 18, 10);
-            Cap(7, 10, 7);
-            Cap(26, 9, 7);
-            return c.ToSprite(blue ? "turn_pickup" : "mushroom", 20f, new Vector2(.5f, .45f));
-        }
-
-        static Sprite Spring()
-        {
-            var c = new Canvas(28, 28);
-            Color32 rim = Hex("#143F30"), leaf = Hex("#58B646"), tip = Hex("#D4F45B");
-            c.Ellipse(14, 5, 12, 4, rim);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                c.Triangle(14, 3, 14 + side * 13, 15, 14 + side * 9, 4, leaf);
-                c.Line(14, 4, 14 + side * 11, 12, 1, tip);
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                int y = 7 + i * 4;
-                c.Line(9, y, 19, y + 2, 4, rim);
-                c.Line(9, y, 19, y + 2, 2, Hex("#F4B642"));
-            }
-            c.Ellipse(14, 19, 11, 5, rim);
-            c.Ellipse(14, 20, 10, 3, leaf);
-            c.Line(9, 20, 14, 24, 3, tip);
-            c.Line(14, 24, 19, 20, 3, tip);
-            return c.ToSprite("spring", 20f, new Vector2(.5f, .5f));
         }
 
         static Sprite LifeFruit()

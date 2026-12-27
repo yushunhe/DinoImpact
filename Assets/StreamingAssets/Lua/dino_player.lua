@@ -33,7 +33,7 @@ local P = {
 
     -- status timers
     invulnT = 0, stunned = false,
-    slowT = 0, lightningT = 0, confuseT = 0, turnStarT = 0,
+    lightningT = 0, confuseT = 0, turnStarT = 0,
     airborneT = 0, airMax = 0, flyT = 0, flyMax = 0,
     chargeT = 0, boostSkillT = 0, boostSkillMul = 1, pushT = 0,
     effectCd = 0,
@@ -65,7 +65,6 @@ local function currentSpeed()
     if P.stunned then return 0 end
     if P.braking then return 0 end   -- 1113 反馈：S 停止前进
     local mul = P.mountMul
-    if P.slowT > 0 then mul = mul * E.slowMul end
     if P.flyT <= 0 and P.airborneT <= 0 and P.chargeT <= 0 and P.boostSkillT <= 0
         and World.onPond(P.x, P.y) then mul = mul * E.pondMul end
     if P.lightningT > 0 then mul = mul * Config.lightning.mul end
@@ -194,9 +193,17 @@ local function setSprite(name)
     if P.id then Host.entity.setSprite(P.id, name) end
 end
 
+local function clearStars()
+    if not P.starsId then return end
+    Host.entity.kill(P.starsId)
+    for _, star in ipairs(P.stars) do Host.entity.kill(star) end
+    P.starsId, P.stars = nil, nil
+end
+
 function P.clear()
     clearChargeImpact()
-    for _, k in ipairs({ "id", "riderId", "starsId" }) do
+    clearStars()
+    for _, k in ipairs({ "id", "riderId" }) do
         if P[k] then Host.entity.kill(P[k]); P[k] = nil end
     end
     P.spriteName, P.riderSprite = nil, nil
@@ -210,7 +217,7 @@ function P.reset()
     P.alive = true
     P.deathReason = nil
     P.invulnT, P.stunned = 0, false
-    P.slowT, P.lightningT, P.confuseT, P.turnStarT = 0, 0, 0, 0
+    P.lightningT, P.confuseT, P.turnStarT = 0, 0, 0
     P.airborneT, P.airMax, P.flyT, P.flyMax, P.chargeT = 0, 0, 0, 0, 0
     P.boostSkillT, P.boostSkillMul, P.pushT = 0, 1, 0
     P.blockT = 0
@@ -330,8 +337,7 @@ end
 function P:applyEffect(kind)
     if not canEffect() then return false end
     P.effectCd = E.reuseCd
-    if kind == "slow" then P.slowT = E.slowDur
-    elseif kind == "confuse" then P.confuseT = E.confuseDur
+    if kind == "confuse" then P.confuseT = E.confuseDur
     elseif kind == "jump" then P:airborne(E.jumpDur, true)
     end
     return true
@@ -413,7 +419,6 @@ function P.update(dt)
     -- timers
     local dec = function(t) return math.max(0, t - dt) end
     P.invulnT = dec(P.invulnT)
-    P.slowT = dec(P.slowT)
     P.lightningT = dec(P.lightningT)
     P.confuseT = dec(P.confuseT)
     P.turnStarT = dec(P.turnStarT)
@@ -512,15 +517,29 @@ end
 -- Sync after ground contacts so a forced turn shows stars immediately.
 function P.syncStars()
     if not P.alive or (P.confuseT <= 0 and P.turnStarT <= 0) then
-        if P.starsId then Host.entity.kill(P.starsId); P.starsId = nil end
+        clearStars()
         return
     end
     local x, y = Host.entity.getPos(P.riderId)
-    y = y + .95 + .09 * math.sin(Host.time() * 9)
-    if not P.starsId then P.starsId = Host.entity.new("dizzy_stars", x, y, -.5) end
+    local time = Host.time()
+    y = y + 1.19 + .06 * math.sin(time * 9)
+    if not P.starsId then
+        P.starsId = Host.entity.new("dizzy_stars", x, y, -.5)
+        P.stars = {}
+        for i = 1, 3 do P.stars[i] = Host.entity.new("dizzy_star", x, y, -.5) end
+    end
+    local order = math.min(32765, mountOrder(P.y) + 3)
     Host.entity.setPos(P.starsId, x, y, -.5)
-    Host.entity.setRot(P.starsId, 0, 0, 12 * math.sin(Host.time() * 7))
-    Host.entity.setOrder(P.starsId, math.min(32767, mountOrder(P.y) + 3))
+    Host.entity.setOrder(P.starsId, order)
+    for i, star in ipairs(P.stars) do
+        local angle = U.tau * (time * 1.25 + (i - 1) / 3)
+        local depth = math.sin(angle)
+        local size = 1 - .24 * depth
+        Host.entity.setPos(star, x + math.cos(angle), y + depth * .25, -.51)
+        Host.entity.setScale(star, size, size, 1)
+        Host.entity.setRot(star, 0, 0, -angle / U.rad)
+        Host.entity.setOrder(star, order + (depth > 0 and 1 or 2))
+    end
 end
 
 -- Title-screen breathing (keeps the default mount sprite alive looking busy).

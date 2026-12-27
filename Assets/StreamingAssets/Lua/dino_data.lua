@@ -5,22 +5,25 @@ local D = {}
 
 -- ---------------------------------------------------------------- obstacles
 -- class: block   阻拦型（撞掉 1 心）
---        slow / confuse / turn / jump / grass  地面效果
+--        confuse / turn / jump / grass  地面效果
 -- low:  "矮，可被跳过" — only meaningful while airborne (jump pad / skills),
 --       which ignores everything anyway; kept for future jump input.
 
 -- 半径按贴图主体取内圈。横、竖倒木用线段加两端圆帽。
 D.obstacles = {
-    rock_small  = { sprite = "rock_small",  radius = .29, class = "block", low = true  },
-    rock        = { sprite = "rock",        radius = .49, class = "block", low = false },
-    log_h       = { sprite = "log", radius = .26, halfX = .53, class = "block", low = true },
-    log_v       = { sprite = "log", radius = .26, halfY = .53, class = "block", low = false, rotZ = 90 },
+    rock_small  = { sprite = "rock_small", radius = .36, class = "block", low = true },
+    rock        = { sprite = "rock", radius = .58, class = "block", low = false },
+    rock_pair   = { sprite = "rock_pair", radius = .55, class = "block", low = false },
+    log_h       = { sprite = "log", radius = .34, halfLength = 1.47, class = "block", low = true, rotZ = 0 },
+    log_v       = { sprite = "log", radius = .34, halfLength = 1.47, class = "block", low = false, rotZ = 90 },
+    log_up      = { sprite = "log", radius = .34, halfLength = 1.47, class = "block", low = true, rotZ = 45 },
+    log_down    = { sprite = "log", radius = .34, halfLength = 1.47, class = "block", low = true, rotZ = -45 },
     tree        = { sprite = "tree",        radius = 1.4, class = "block", low = false },
-    grass_tuft  = { sprite = "grass_tuft",  radius = .55, class = "grass", low = true },
-    footprint   = { sprite = "footprint",   radius = .26, class = "slow", low = true },
-    mushroom    = { sprite = "mushroom",    radius = .48, class = "confuse", low = true },
-    turn_pickup = { sprite = "turn_pickup", radius = .48, class = "turn", low = true },
-    spring      = { sprite = "spring",      radius = .40, class = "jump", low = true },
+    grass_tuft  = { sprite = "grass_tuft",  radius = .55, class = "grass", low = true, tint = "#AFDAAA" },
+    mushroom    = { sprite = "mushroom",    radius = 3.9, depth = 1.5, class = "confuse", low = true,
+        mist = "#F8A7C9CE", mistScaleX = 2.65, mistScaleY = 1.35 },
+    turn_pickup = { sprite = "turn_pickup", radius = .96, class = "turn", low = true, mist = "#A3DAF5CE" },
+    spring      = { sprite = "spring",      radius = .88, class = "jump", low = true },
 }
 
 D.grassDinos = { "comps", "trike", "ankylo", "para" }
@@ -35,9 +38,10 @@ D.fruitLayouts = {
 
 -- weighted pick for ordinary obstacle rows (1.2.5)
 D.obstacleWeights = {
-    { "rock_small", 20 }, { "rock", 12 }, { "log_h", 10 }, { "log_v", 19 },
-    { "grass_tuft", 12 }, { "footprint", 8 },
-    { "turn_pickup", 12 }, { "mushroom", 7 }, { "spring", 6 },
+    { "rock_small", 14 }, { "rock", 12 }, { "rock_pair", 6 },
+    { "log_h", 6 }, { "log_v", 7 }, { "log_up", 8 }, { "log_down", 8 },
+    { "grass_tuft", 12 },
+    { "turn_pickup", 12 }, { "mushroom", 7 },
 }
 
 -- ---------------------------------------------------------------- items

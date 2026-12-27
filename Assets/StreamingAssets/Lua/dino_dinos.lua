@@ -176,15 +176,19 @@ local function strafeVelocity(side, scale)
         (U.chance(.4) and -1.2 or 0) * scale
 end
 
--- A single animal runs out of the grass, away from the rider's centre line.
-function Dino.flushGrass(x, y, P)
-    local kind = U.choice(Data.grassDinos)
+function Dino.flushGrass(x, y, P, kind)
+    kind = kind or U.choice(Data.grassDinos)
     local def = Data.enemies[kind]
     local side = x < P.x and -1 or 1
-    return add(Dino.enemies, kind, x, y, def.radius, {
+    local attacker = kind == "dein"
+    local e = add(Dino.enemies, kind, x, y, def.radius, {
         sprite = def.sprite, def = def.def, hp = def.def,
-        vx = side * Config.spawn.grassRunX, vy = Config.spawn.grassRunY,
+        vx = attacker and -side * 5.6 or side * Config.spawn.grassRunX,
+        vy = attacker and -1.4 or Config.spawn.grassRunY,
+        blocker = attacker, shootT = .85, emergeT = .55,
     })
+    Host.entity.setColor(e.id, 0)
+    return e
 end
 
 function Dino.spawnEvent(kind, P, y)
@@ -291,20 +295,12 @@ function Dino.spawnEvent(kind, P, y)
         end
 
     elseif kind == "dein" then
-        if U.chance(.5) then
-            -- 横向移动发射羽毛后跑掉
-            local side = U.chance(.5) and 1 or -1
-            add(Dino.enemies, kind, P:futureX(y) + side * 9, y, def.radius, {
-                sprite = def.sprite, def = def.def, hp = def.def,
-                vx = -side * 3.2, shooter = true, shootT = .4 + r(),
-            })
-        else
-            -- 正面挡路扭头挑衅，持续发射羽毛
-            add(Dino.enemies, kind, P.x + (r() * 2 - 1) * 2, P.y + 5, def.radius, {
-                sprite = def.sprite, def = def.def, hp = def.def,
-                blocker = true, shootT = 1.2,
-            })
-        end
+        -- Front ambushes are placed by the track director as visible grass patches.
+        local side = U.chance(.5) and 1 or -1
+        add(Dino.enemies, kind, P:futureX(y) + side * 11, y, def.radius, {
+            sprite = def.sprite, def = def.def, hp = def.def,
+            vx = -side * 3.2, shooter = true, shootT = .4 + r(),
+        })
 
     elseif kind == "sauropod" then
         local count = r(1, crossing.maxHerd)
@@ -542,7 +538,12 @@ function Dino.update(dt, P, T)
             Host.entity.setRot(e.id, 0, 0, e.vy > 0 and 0 or 180)
         end
 
-        if e.ptero then
+        if e.emergeT then
+            e.x, e.y = e.x + e.vx * dt, e.y + e.vy * dt
+            e.emergeT = e.emergeT - dt
+            Host.entity.setColor(e.id, U.clamp01((.55 - e.emergeT) / .32))
+            if e.emergeT <= 0 then e.emergeT = nil end
+        elseif e.ptero then
             -- The flock shares one staggered schedule of warning shadows and drops.
             local c = Config.ptero
             e.x = e.x + e.speed * dt
@@ -643,7 +644,7 @@ function Dino.update(dt, P, T)
 
         elseif e.blocker or e.shooter then
             if e.blocker then
-                e.y = P.y + 5
+                e.y = e.y + U.clamp(P.y + 5 - e.y, -6, 6) * dt
                 e.x = e.x + U.clamp((P.x - e.x) * 1.4, -3, 3) * dt
                 local ahead = blockingAt(T, e.x, e.y + 1.2)
                 if ahead then e.x = e.x + ((e.x >= P.x) and 1 or -1) * 2 * dt end
@@ -698,7 +699,7 @@ function Dino.update(dt, P, T)
 
         -- Sleepers resolve contact after the K swap check in dino_mount.
         if P.alive and not gone and not e.chase and not e.ptero
-            and not e.sleepMount
+            and not e.sleepMount and not e.emergeT
             and P.airborneT <= 0 and P.flyT <= 0 then
             if overlaps(e, P) then
                 if P.chargeT > 0 and (e.def or 0) > 0 then

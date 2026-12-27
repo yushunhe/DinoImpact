@@ -19,6 +19,7 @@ local Game = {
     resultsLock = 0,
     score = 0,
     muted = false,
+    music = false,
 }
 
 local function clearWorld()
@@ -53,8 +54,12 @@ function Game.init()
     Light.reset()
     Game.best = Host.save.getInt("best", 0)
     UI.setBest(Game.best)
-    Host.audio.music(true)
-    Host.audio.ambient(true)
+    Game.music = Host.save.getInt("music", 0) == 1
+    Game.muted = Host.save.getInt("muteEffects", 0) == 1
+    Host.audio.mute(Game.muted)
+    Host.audio.music(Game.music)
+    Host.audio.ambient(false)
+    UI.setAudio(Game.music, Game.muted)
     Game.enterMenu()
 end
 
@@ -67,6 +72,7 @@ function Game.enterMenu()
     M.reset(P)
     W.reset(P)
     UI.setBest(Game.best)
+    UI.showSettings(false)
     UI.showMenu(true)
     UI.showHud(false)
     UI.showPause(false)
@@ -127,7 +133,6 @@ function Game.finish(reason)
 
     Game.resultsLock = .45 + Config.juice.hitStop
     local data = {
-        title = "GAME OVER",
         reason = reason or P.deathReason or "You hit an obstacle.",
         score = Game.score,
         distance = P.distance,
@@ -145,11 +150,35 @@ function Game.finish(reason)
     end, "showresults")
 end
 
+local function toggleSound()
+    Game.muted = not Game.muted
+    Host.audio.mute(Game.muted)
+    Host.save.setInt("muteEffects", Game.muted and 1 or 0)
+    UI.setAudio(Game.music, Game.muted)
+end
+
 function Game.onAction(a)
     if a == "start" and Game.state == "menu" then
         Game.state = "selecting"
         UI.showMenu(false)
         Selection.open(Game.starter)
+    elseif a == "settings" and Game.state == "menu" then
+        Game.state = "settings"
+        UI.showMenu(false)
+        UI.showSettings(true)
+    elseif a == "close_settings" and Game.state == "settings" then
+        Game.state = "menu"
+        UI.showSettings(false)
+        UI.showMenu(true)
+    elseif a == "music" and (Game.state == "settings" or Game.state == "paused") then
+        Game.music = not Game.music
+        Host.audio.music(Game.music)
+        Host.save.setInt("music", Game.music and 1 or 0)
+        UI.setAudio(Game.music, Game.muted)
+    elseif a == "sound" and (Game.state == "settings" or Game.state == "paused") then
+        toggleSound()
+    elseif a == "quit" and Game.state == "menu" and Host.ui.quit then
+        Host.ui.quit()
     elseif a == "confirm_mount" and Game.state == "selecting" then
         Game.starter = Selection.key()
         Game.startRun()
@@ -167,9 +196,13 @@ function Game.update(dt)
     fx.update(dt)
     UI.update(dt)
 
-    if I.mute() then
-        Game.muted = not Game.muted
-        Host.audio.mute(Game.muted)
+    if I.mute() then toggleSound() end
+
+    if Game.state == "settings" then
+        UI.handleNav()
+        if I.back() then Game.onAction("close_settings")
+        elseif I.confirm() then UI.activateSelected() end
+        return
     end
 
     if Game.state == "menu" then

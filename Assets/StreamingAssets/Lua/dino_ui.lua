@@ -16,6 +16,7 @@ local UI = {
     cache = {},
     hudNames = {},
     menuNames = {},
+    settingsNames = {},
     pauseNames = {},
     resultsNames = {},
     screen = nil,
@@ -32,11 +33,18 @@ local UI = {
 local SCREENS = {
     menu = {
         { name = "menu_start", action = "start" },
+        { name = "menu_settings", action = "settings" },
+    },
+    settings = {
+        { name = "settings_music", action = "music", down = 3 },
+        { name = "settings_sound", action = "sound" },
     },
     pause = {
-        { name = "pause_resume", action = "resume" },
-        { name = "pause_restart", action = "restart" },
-        { name = "pause_menu", action = "menu" },
+        { name = "pause_music", action = "music", down = 3 },
+        { name = "pause_sound", action = "sound", up = 0 },
+        { name = "pause_resume", action = "resume", up = 1 },
+        { name = "pause_restart", action = "restart", down = 6 },
+        { name = "pause_menu", action = "menu", up = 3 },
     },
     results = {
         { name = "results_retry", action = "retry" },
@@ -159,10 +167,6 @@ local function buildHud()
 
     local function badge(name, sprite, counter, dy)
         icon(name, sprite, 1, -136, dy, 176, 176)
-        if name == "hud_mount" then
-            Host.ui.icon("hud_expression", "Hud/active_comps", 1, 0, 176, 176)
-            Host.ui.setOffset("hud_expression", -136, dy)
-        end
         icon(counter .. "_frame", "counter", 1, -72, dy + 56, 64, 64)
         number(counter, 1, -72, dy + 56, 50, 48, "badge")
     end
@@ -183,63 +187,101 @@ local function buildHud()
     table.insert(UI.hudNames, "hud_hint")
 end
 
+local function audioButtons(screen, y)
+    Host.ui.button(screen .. "_music", "", .4, y, 326, 122, action("music"), "popup_music_off")
+    Host.ui.button(screen .. "_sound", "", .6, y, 326, 122, action("sound"), "popup_sound_on")
+end
+
+local function buildDialogs()
+    local windowed = Host.ui.windowSize ~= nil
+    Host.ui.panel("settings_dim", .5, .5, 6000, 6000, "#07140F98")
+    Host.ui.icon("settings_card", "Hud/popup_frame", .5, .53, 940, 705)
+    Host.ui.icon("settings_title", "Hud/title_settings", .5, .234, 536, 168)
+    audioButtons("settings", windowed and .416 or .45)
+    Host.ui.button("settings_back", "BACK", .5, windowed and .689 or .64, 366, 72,
+        action("close_settings"), "home")
+    UI.settingsNames = { "settings_dim", "settings_card", "settings_title", "settings_music",
+        "settings_sound", "settings_back" }
+
+    Host.ui.panel("pause_bg", .5, .5, 6000, 6000, "#06120E80")
+    Host.ui.icon("pause_card", "Hud/popup_frame", .5, .54, 1024, 768)
+    Host.ui.icon("pause_title", "Hud/popup_paused", .5, .19, 548, 225)
+    audioButtons("pause", windowed and .361 or .38)
+    Host.ui.button("pause_resume", "", .5, windowed and .505 or .535, 491, 146, action("resume"), "popup_resume")
+    local bottom = windowed and .648 or .696
+    Host.ui.button("pause_restart", "", .4, bottom, 346, 103, action("restart"), "popup_restart")
+    Host.ui.button("pause_menu", "", .6, bottom, 346, 103, action("menu"), "popup_menu")
+    UI.pauseNames = { "pause_bg", "pause_card", "pause_title", "pause_music", "pause_sound",
+        "pause_resume", "pause_restart", "pause_menu" }
+
+    if windowed then
+        for _, choice in ipairs({
+            { screen = "settings", names = UI.settingsNames, y = .56 },
+            { screen = "pause", names = UI.pauseNames, y = .756 },
+        }) do
+            local name = choice.screen .. "_window"
+            Host.ui.button(name, "WINDOW SIZE   " .. Host.ui.windowSize(), .5, choice.y, 568, 64,
+                action("window_size"), "window")
+            table.insert(choice.names, name)
+            table.insert(SCREENS[choice.screen], { name = name, action = "window_size", standard = true })
+        end
+    end
+    table.insert(SCREENS.settings, { name = "settings_back", action = "close_settings", standard = true })
+
+    Host.ui.panel("results_bg", .5, .5, 6000, 6000, "#06120E88")
+    Host.ui.icon("results_card", "Hud/popup_frame", .5, .55, 1136, 852)
+    Host.ui.icon("results_title", "Hud/popup_over", .5, .177, 680, 284)
+    Host.ui.label("results_reason", "", .5, .34, 29, C.white, "center")
+    Host.ui.label("results_caption", "SCORE", .5, .397, 27, C.gold, "center")
+    Host.ui.label("results_score", "", .5, .46, 82, "#FFFFFF", "center", "stat", 580)
+    Host.ui.label("results_best", "", .5, .652, 32, C.gold, "center")
+    Host.ui.button("results_retry", "", .454, .766, 476, 142, action("retry"), "popup_retry")
+    Host.ui.button("results_menu", "", .63, .766, 136, 136, action("menu"), "popup_home")
+    UI.resultsNames = { "results_bg", "results_card", "results_title", "results_reason",
+        "results_caption", "results_score", "results_best", "results_retry", "results_menu" }
+    for i, stat in ipairs({ "distance", "eggs", "kills", "mounts" }) do
+        local name = "results_" .. stat
+        local x = .5 + (i - 2.5) * .112
+        Host.ui.icon(name .. "_icon", "Hud/" .. stat, x, .556, 202, 68)
+        Host.ui.label(name, "", x + .014, .556, 33, "#FFFFFF", "center", "stat", 120)
+        Host.ui.label(name .. "_caption", string.upper(stat), x, .604, 20, C.muted, "center")
+        table.insert(UI.resultsNames, name .. "_icon")
+        table.insert(UI.resultsNames, name)
+        table.insert(UI.resultsNames, name .. "_caption")
+    end
+
+    if Host.ui.fitGroup then
+        Host.ui.fitGroup("settings_")
+        Host.ui.fitGroup("pause_")
+        Host.ui.fitGroup("results_")
+    end
+end
+
 function UI.init()
     buildHud()
 
     -- Title -----------------------------------------------------------------
+    Host.ui.panel("title_fill", .5, .5, 6000, 6000, C.ink)
     Host.ui.backdrop("menu_bg", "Dino/title_cover", C.ink)
-    Host.ui.panel("menu_card", .5, .815, 760, 350, C.panel)
-    Host.ui.label("menu_title", Config.title, .5, .697, 64, C.accent, "center")
-    Host.ui.label("menu_best", "BEST  0", .5, .75, 22, C.white, "center")
-    Host.ui.button("menu_start", "CHOOSE DINO", .5, .805, 344, 60, action("start"), "start")
-    Host.ui.label("menu_footer", "PRESS ENTER TO CHOOSE", .5, .872, 18, C.white, "center")
-    Host.ui.label("menu_controls", "A/D STEER    W CENTER    S STOP    J SHOOT    K MOUNT    SPACE SKILL", .5, .951, 18, C.muted, "center")
+    Host.ui.icon("menu_title", "Hud/title_logo", .287, .182, 1010, 370)
+    Host.ui.panel("menu_score_bg", .102, .935, 300, 63, C.panel)
+    Host.ui.icon("menu_egg", "egg", .052, .935, 46, 46)
+    Host.ui.label("menu_best", "BEST  0", .113, .935, 27, C.white, "center")
+    Host.ui.button("menu_start", "", .834, .496, 476, 148, action("start"), "title_start")
+    Host.ui.button("menu_settings", "", .834, .668, 419, 131, action("settings"), "title_settings")
     UI.menuNames = {
-        "menu_bg", "menu_card", "menu_title", "menu_best", "menu_start", "menu_controls", "menu_footer",
+        "title_fill", "menu_bg", "menu_title", "menu_score_bg", "menu_egg", "menu_best",
+        "menu_start", "menu_settings",
     }
-    styleButton("menu_start")
-
-    -- Pause -----------------------------------------------------------------
-    Host.ui.panel("pause_bg", .5, .5, 1920, 1080, C.ink)
-    Host.ui.label("pause_title", "PAUSED", .5, .26, 78, C.accent, "center")
-    Host.ui.button("pause_resume", "RESUME", .5, .46, 380, 70, action("resume"), "resume")
-    Host.ui.button("pause_restart", "RESTART", .5, .57, 380, 70, action("restart"), "retry")
-    Host.ui.button("pause_menu", "MAIN MENU", .5, .68, 380, 70, action("menu"), "home")
-    styleButton("pause_resume"); styleButton("pause_restart"); styleButton("pause_menu")
-    UI.pauseNames = { "pause_bg", "pause_title", "pause_resume", "pause_restart", "pause_menu" }
-
-    if Host.ui.windowSize then
-        for _, choice in ipairs({
-            { screen = "menu", names = UI.menuNames, y = .871, h = 52 },
-            { screen = "pause", names = UI.pauseNames, y = .81 },
-        }) do
-            local name = choice.screen .. "_window"
-            Host.ui.button(name, "WINDOW SIZE   " .. Host.ui.windowSize(), .5, choice.y, 440, choice.h or 64,
-                action("window_size"), "window")
-            styleButton(name)
-            table.insert(choice.names, name)
-            table.insert(SCREENS[choice.screen], { name = name, action = "window_size" })
-        end
-        Host.ui.setPos("menu_footer", .5, .92)
-        Host.ui.setText("menu_footer", "ARROWS / WASD TO SELECT      ENTER TO CONFIRM")
+    if Host.ui.quit then
+        Host.ui.button("menu_quit", "", .834, .828, 419, 131, action("quit"), "title_quit")
+        table.insert(UI.menuNames, "menu_quit")
+        table.insert(SCREENS.menu, { name = "menu_quit", action = "quit" })
     end
+    if Host.ui.fitGroup then Host.ui.fitGroup("menu_") end
 
-    -- Results ---------------------------------------------------------------
-    Host.ui.panel("results_bg", .5, .5, 1920, 1080, C.ink)
-    Host.ui.label("results_title", "GAME OVER", .5, .18, 76, C.red, "center")
-    Host.ui.label("results_reason", "", .5, .265, 24, C.muted, "center")
-    Host.ui.label("results_score", "SCORE 0", .5, .36, 52, C.accent, "center")
-    Host.ui.label("results_d1", "", .5, .45, 24, C.white, "center")
-    Host.ui.label("results_d2", "", .5, .505, 24, C.white, "center")
-    Host.ui.label("results_best", "", .5, .585, 24, C.gold, "center")
-    Host.ui.button("results_retry", "RUN AGAIN", .5, .69, 380, 70, action("retry"), "retry")
-    Host.ui.button("results_menu", "MAIN MENU", .5, .79, 380, 70, action("menu"), "home")
-    styleButton("results_retry"); styleButton("results_menu")
-    UI.resultsNames = {
-        "results_bg", "results_title", "results_reason", "results_score",
-        "results_d1", "results_d2", "results_best", "results_retry", "results_menu",
-    }
-
+    buildDialogs()
+    UI.showSettings(false)
     UI.showHud(false)
     UI.showPause(false)
     UI.showResults(false)
@@ -251,22 +293,17 @@ end
 
 -- ------------------------------------------------------------------ screens
 
-local function clearSelection()
-    for _, screen in pairs(SCREENS) do
-        for _, b in ipairs(screen) do
-            Host.ui.setButtonColors(b.name, C.button, C.white)
-        end
-    end
-end
-
 local function refreshSelection()
-    clearSelection()
-    if not UI.screen then return end
     local list = SCREENS[UI.screen]
     if not list then return end
     for i, b in ipairs(list) do
-        if i == UI.index then
+        if not b.standard then
+            Host.ui.setButtonColors(b.name, i == UI.index and "#FFFFFF" or "#DFE4DC", C.white)
+            Host.ui.setScale(b.name, i == UI.index and 1.06 or 1)
+        elseif i == UI.index then
             Host.ui.setButtonColors(b.name, C.buttonHi, C.darkText)
+        else
+            styleButton(b.name)
         end
     end
 end
@@ -274,10 +311,7 @@ end
 local function setActive(screen)
     UI.screen = screen
     UI.displayT = 0
-    if screen and SCREENS[screen] then
-        if UI.index > #SCREENS[screen] then UI.index = 1 end
-        if UI.index < 1 then UI.index = 1 end
-    end
+    UI.index = screen == "pause" and 3 or 1
     refreshSelection()
 end
 
@@ -287,19 +321,30 @@ function UI.showMenu(v)
     elseif UI.screen == "menu" then setActive(nil) end
 end
 
+function UI.showSettings(v)
+    showAll(UI.settingsNames, v)
+    if v then
+        Host.ui.show("title_fill", true)
+        Host.ui.show("menu_bg", true)
+        setActive("settings")
+    end
+end
+
+function UI.setAudio(music, muted)
+    for _, screen in ipairs({ "settings", "pause" }) do
+        Host.ui.setIcon(screen .. "_music", music and "Hud/popup_music_on" or "Hud/popup_music_off")
+        Host.ui.setIcon(screen .. "_sound", muted and "Hud/popup_sound_off" or "Hud/popup_sound_on")
+    end
+end
+
 local function showPrompt(visible)
     Host.ui.show("hud_prompt", visible)
     Host.ui.show("hud_prompt_bg", visible)
 end
 
-local function showSkill(v)
-    Host.ui.show("hud_expression", v)
-    Host.ui.show("hud_skill_glow", v)
-end
-
 function UI.showHud(v)
     showAll(UI.hudNames, v)
-    showSkill(v and UI.cache.activePortrait ~= nil)
+    Host.ui.show("hud_skill_glow", v and UI.cache.skillActive == true)
     showPrompt(v and UI.cache.hud_prompt ~= nil)
     if v then setActive(nil) else Host.ui.show("hud_toast", false) end
 end
@@ -320,11 +365,14 @@ function UI.handleNav()
     if not UI.screen then return false end
     local list = SCREENS[UI.screen]
     if not list or #list < 2 then return false end
-    local moved = 0
-    if I.down() or I.right() then moved = 1
-    elseif I.up() or I.left() then moved = -1 end
-    if moved ~= 0 then
-        UI.index = ((UI.index - 1 + moved) % #list) + 1
+    local button = list[UI.index]
+    local nextIndex
+    if I.down() then nextIndex = button.down or UI.index + 1
+    elseif I.up() then nextIndex = button.up or UI.index - 1
+    elseif I.right() then nextIndex = UI.index + 1
+    elseif I.left() then nextIndex = UI.index - 1 end
+    if nextIndex then
+        UI.index = (nextIndex - 1) % #list + 1
         refreshSelection()
         fx.sound("tick", .5)
         return true
@@ -353,6 +401,7 @@ function UI.resetRun()
     UI.cache = {}
     UI.lastEggs, UI.lastMounts = 0, 0
     UI.showMenu(false)
+    UI.showSettings(false)
     UI.showPause(false)
     UI.showResults(false)
     UI.showHud(true)
@@ -446,18 +495,16 @@ function UI.updateHud(P, Mount)
             Host.ui.setIcon("hud_mount", "Hud/" .. info.key)
             if UI.cache.mount then
                 popLabel("hud_mount", 1.12, .2)
-                popLabel("hud_expression", 1.12, .2)
             end
             UI.cache.mount = info.key
             local d = Data.mounts[info.key]
             local skill = d.active and keyHint("SPACE", string.upper(d.active)) or keyHint("AUTO", "SHIELD")
             setText("hud_hint", controls .. "   " .. skill)
         end
-        local active = P.alive and info.skillActive and info.key or nil
-        if UI.cache.activePortrait ~= active then
-            UI.cache.activePortrait = active
-            if active then Host.ui.setIcon("hud_expression", "Hud/active_" .. active) end
-            showSkill(active ~= nil)
+        local active = P.alive and info.skillActive == true
+        if UI.cache.skillActive ~= active then
+            UI.cache.skillActive = active
+            Host.ui.show("hud_skill_glow", active)
         end
         if active then
             Host.ui.setScale("hud_skill_glow", 1 + .045 * math.sin(Host.time() * 9))
@@ -499,7 +546,7 @@ function UI.updateMenu(dt)
 end
 
 function UI.update(dt)
-    if not Host.ui.windowSize or (UI.screen ~= "menu" and UI.screen ~= "pause") then return end
+    if not Host.ui.windowSize or (UI.screen ~= "settings" and UI.screen ~= "pause") then return end
     UI.displayT = UI.displayT - dt
     if UI.displayT > 0 then return end
     UI.displayT = .25
@@ -511,41 +558,26 @@ end
 function UI.showPauseOverlay()
     UI.showHud(false)
     UI.showPause(true)
-    popIn({ "pause_title", "pause_resume", "pause_restart", "pause_menu" })
+    popIn({ "pause_title" })
 end
 
 function UI.showResultsPanel(data)
     UI.showHud(false)
     UI.showPause(false)
     UI.showResults(true)
-    for _, n in ipairs({ "results_title", "results_reason", "results_d1",
-                         "results_d2", "results_best", "results_score" }) do
-        UI.cache[n] = nil
-    end
-    setText("results_title", data.title or "GAME OVER")
     setText("results_reason", data.reason or "You hit an obstacle.")
-    -- the four stat lines from 1.2.2 / section 2
-    setText("results_d1", string.format("DISTANCE  %s m      EGGS  %d",
-        U.comma(math.floor((data.distance or 0) + .5)), data.eggs or 0))
-    setText("results_d2", string.format("KILLS  %d      MOUNTS  %d",
-        data.kills or 0, data.mounts or 0))
-    if data.newBest then
-        setText("results_best", "NEW BEST!")
-    else
-        setText("results_best", "BEST  " .. U.comma(data.best or 0))
-    end
+    setText("results_distance", U.comma(math.floor(data.distance + .5)) .. " m")
+    setText("results_eggs", U.comma(data.eggs))
+    setText("results_kills", U.comma(data.kills))
+    setText("results_mounts", U.comma(data.mounts))
+    setText("results_best", (data.newBest and "NEW BEST!  " or "BEST  ") .. U.comma(data.best))
 
-    local target = data.score or 0
-    setText("results_score", "SCORE  0")
-    fx.to(.75, { v = 0 }, { v = target }, fx.ease.cubic_out,
-        function() setText("results_score", "SCORE  " .. U.comma(target)) end,
+    setText("results_score", "0")
+    fx.to(.75, { v = 0 }, { v = data.score }, fx.ease.cubic_out,
+        function() setText("results_score", U.comma(data.score)) end,
         "resultscore",
-        function(t)
-            Host.ui.setText("results_score", "SCORE  " .. U.comma(math.floor(t.v + .5)))
-        end)
-
-    popIn({ "results_title", "results_score", "results_d1", "results_d2",
-            "results_best", "results_retry", "results_menu" })
+        function(t) setText("results_score", U.comma(math.floor(t.v + .5))) end)
+    popIn({ "results_title", "results_score", "results_best" })
 
     if data.newBest then
         UI.flash(C.gold, .4)
