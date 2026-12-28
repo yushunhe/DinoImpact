@@ -125,7 +125,7 @@ function Game.finish(reason)
     UI.setBest(Game.best)
 
     -- impact juice: freeze the frame, shake, flash, particles, then show results
-    fx.sound("crash", .9)
+    fx.sound(Config.juice.hurtSound, .8)
     fx.shake(Config.juice.shake, Config.juice.shakeTime)
     fx.event("impact", P.x, P.y + .4, 1.5)
     UI.flash("#FFF3D8", .3)
@@ -145,7 +145,7 @@ function Game.finish(reason)
     fx.after(Config.juice.hitStop, function()
         if Game.state ~= "over" then return end
         UI.showResultsPanel(data)
-        fx.sound("gameover", .7)
+        fx.sound("dinoDown", .7)
         Host.ui.setVignette(false)
     end, "showresults")
 end

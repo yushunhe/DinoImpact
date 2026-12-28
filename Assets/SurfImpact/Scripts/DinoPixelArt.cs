@@ -175,13 +175,14 @@ namespace DinoImpact
                 case "mount_ring": return MountRing();
                 case "Hud/stamina": return StaminaFrame();
                 case "Hud/skill_glow": return SkillGlow();
-                case "Hud/selection_field": return SelectionField();
+                case "Hud/selection_marker": return SelectionMarker();
             }
             if (name.StartsWith("zzz_") && int.TryParse(name.Substring(4), out int sleepFrame))
                 return SleepZzz(name, sleepFrame);
             if (name.StartsWith("spores_") && int.TryParse(name.Substring(7), out int phase))
                 return SporeMist(phase);
-            if (name.StartsWith("Hud/emblem_")) return SkillEmblem(name);
+            // Fall back to the species portrait if an action badge is missing.
+            if (name.StartsWith("Hud/emblem_")) return Get("Hud/" + name.Substring("Hud/emblem_".Length));
             if (name.StartsWith("Hud/button")) return MenuButton(name);
             if (name.StartsWith("Hud/white_arrows_") || name.StartsWith("Hud/blue_arrows_"))
                 return QuiverFeathers(name, name[name.Length - 1] - '0', name.StartsWith("Hud/blue_"));
@@ -683,11 +684,12 @@ namespace DinoImpact
 
         // Each number face has one atlas. Narrow glyphs have their
         // own advances so "1,234 m" stays centred without stretching the art.
-        static Dictionary<char, Sprite> _statGlyphs, _badgeGlyphs;
+        static Dictionary<char, Sprite> _statGlyphs, _badgeGlyphs, _amberGlyphs;
 
-        public static Dictionary<char, Sprite> NumberGlyphs(bool badge)
+        public static Dictionary<char, Sprite> NumberGlyphs(string style)
         {
-            var cached = badge ? _badgeGlyphs : _statGlyphs;
+            bool badge = style == "badge", amber = style == "amber";
+            var cached = badge ? _badgeGlyphs : amber ? _amberGlyphs : _statGlyphs;
             if (cached != null) return cached;
             // Each byte is a row of pixels, from the crown down to the baseline.
             var rows = badge ? new Dictionary<char, byte[]>
@@ -720,19 +722,71 @@ namespace DinoImpact
                 ['+'] = new byte[] { 0, 4, 4, 31, 4, 4, 0 },
                 [' '] = new byte[0],
             };
-            var c = new Canvas(128, badge ? 11 : 10);
+            if (amber)
+            {
+                rows['S'] = new byte[] { 15, 24, 24, 14, 3, 3, 30 };
+                rows['C'] = new byte[] { 14, 27, 24, 24, 24, 27, 14 };
+                rows['O'] = rows['0'];
+                rows['R'] = new byte[] { 30, 27, 27, 30, 28, 30, 27 };
+                rows['E'] = new byte[] { 31, 24, 24, 30, 24, 24, 31 };
+                rows['B'] = new byte[] { 30, 27, 27, 30, 27, 27, 30 };
+                rows['T'] = new byte[] { 63, 63, 12, 12, 12, 12, 12 };
+                rows['N'] = new byte[] { 51, 59, 59, 63, 55, 55, 51 };
+                rows['W'] = new byte[] { 99, 99, 99, 107, 107, 127, 54 };
+                rows['!'] = new byte[] { 3, 3, 3, 3, 3, 0, 3 };
+            }
+            else if (!badge)
+            {
+                // Wider counters keep the long species names readable at small sizes.
+                rows['A'] = new byte[] { 30, 51, 51, 63, 51, 51, 51 };
+                rows['B'] = new byte[] { 62, 51, 51, 62, 51, 51, 62 };
+                rows['C'] = new byte[] { 30, 51, 48, 48, 48, 51, 30 };
+                rows['D'] = new byte[] { 62, 51, 51, 51, 51, 51, 62 };
+                rows['E'] = new byte[] { 63, 48, 48, 62, 48, 48, 63 };
+                rows['F'] = new byte[] { 63, 48, 48, 62, 48, 48, 48 };
+                rows['G'] = new byte[] { 30, 51, 48, 55, 51, 51, 31 };
+                rows['H'] = new byte[] { 51, 51, 51, 63, 51, 51, 51 };
+                rows['I'] = new byte[] { 15, 6, 6, 6, 6, 6, 15 };
+                rows['J'] = new byte[] { 15, 3, 3, 3, 3, 51, 30 };
+                rows['K'] = new byte[] { 51, 54, 60, 56, 60, 54, 51 };
+                rows['L'] = new byte[] { 48, 48, 48, 48, 48, 48, 63 };
+                rows['M'] = new byte[] { 99, 119, 127, 107, 99, 99, 99 };
+                rows['N'] = new byte[] { 51, 59, 59, 63, 55, 55, 51 };
+                rows['O'] = new byte[] { 30, 51, 51, 51, 51, 51, 30 };
+                rows['P'] = new byte[] { 62, 51, 51, 62, 48, 48, 48 };
+                rows['Q'] = new byte[] { 30, 51, 51, 51, 55, 54, 31 };
+                rows['R'] = new byte[] { 62, 51, 51, 62, 60, 54, 51 };
+                rows['S'] = new byte[] { 31, 48, 48, 30, 3, 3, 62 };
+                rows['T'] = new byte[] { 63, 12, 12, 12, 12, 12, 12 };
+                rows['U'] = new byte[] { 51, 51, 51, 51, 51, 51, 30 };
+                rows['V'] = new byte[] { 51, 51, 51, 51, 51, 30, 12 };
+                rows['W'] = new byte[] { 99, 99, 99, 107, 107, 127, 54 };
+                rows['X'] = new byte[] { 51, 51, 30, 12, 30, 51, 51 };
+                rows['Y'] = new byte[] { 51, 51, 30, 12, 12, 12, 12 };
+                rows['Z'] = new byte[] { 63, 3, 6, 12, 24, 48, 63 };
+                rows['-'] = new byte[] { 0, 0, 0, 15, 0, 0, 0 };
+            }
+            var c = new Canvas(badge ? 128 : amber ? 192 : 336, badge ? 11 : 10);
             var rects = new Dictionary<char, Rect>();
-            var shade = Hex(badge ? "#AC4C18" : "#674126");
-            var rim = Hex("#17141C");
-            var light = Hex(badge ? "#FFFAD6" : "#FFFFFF");
-            var face = Hex(badge ? "#FFCE4E" : "#FFF2CE");
-            var foot = Hex(badge ? "#FE8B25" : "#EDC17D");
+            var shade = Hex(amber ? "#893B15" : badge ? "#AC4C18" : "#674126");
+            var rim = Hex(amber ? "#29160F" : "#17141C");
+            var light = Hex(amber ? "#FFF1A4" : badge ? "#FFFAD6" : "#FFFFFF");
+            var face = Hex(amber || badge ? "#FFCE4E" : "#FFF2CE");
+            var foot = Hex(amber || badge ? "#FE8B25" : "#EDC17D");
             int pen = 0;
             foreach (var pair in rows)
             {
                 char ch = pair.Key;
-                int bits = badge ? 6 : ch == 'm' ? 7 : ch == '1' ? 4 : ch == ',' ? 2 : 5;
-                int width = ch == ' ' ? 2 : bits + (badge ? 4 : 2);
+                int bits = ch switch
+                {
+                    'm' or 'W' or 'M' => 7,
+                    'T' or 'N' => 6,
+                    'I' or '-' => 4,
+                    ',' or '!' => 2,
+                    '1' when !badge => 4,
+                    _ => badge || (!amber && char.IsUpper(ch)) ? 6 : 5,
+                };
+                int width = ch == ' ' ? (amber ? 2 : 4) : bits + (badge ? 4 : 2);
                 rects[ch] = new Rect(pen, 0, width, c.H);
                 for (int pass = 0; pass < 3; pass++)
                 for (int row = 0; row < pair.Value.Length; row++)
@@ -747,12 +801,13 @@ namespace DinoImpact
                 }
                 pen += width;
             }
-            var atlas = c.ToTexture(badge ? "badge_digits" : "stat_digits");
+            var atlas = c.ToTexture(style + "_digits");
             var glyphs = new Dictionary<char, Sprite>();
             foreach (var pair in rects)
                 glyphs[pair.Key] = Sprite.Create(atlas, pair.Value, new Vector2(.5f, .5f),
                     100f, 0, SpriteMeshType.FullRect);
             if (badge) _badgeGlyphs = glyphs;
+            else if (amber) _amberGlyphs = glyphs;
             else _statGlyphs = glyphs;
             return glyphs;
         }
@@ -784,12 +839,7 @@ namespace DinoImpact
                     else if (edge == 2 && y < 4) c.Set(x, y, new Color32(50, 22, 10, 150));
                 }
             }
-            if (name == "Hud/button_roster")
-            {
-                c.Rect(33, 5, 1, 12, bronze);
-                c.Rect(34, 6, 1, 10, gold);
-            }
-            else if (!baseLayer)
+            if (!baseLayer)
             {
                 // Gem at the right and a dark, stepped socket for the action icon.
                 for (int i = -4; i <= 4; i++)
@@ -847,194 +897,13 @@ namespace DinoImpact
             return c.ToSprite(name, 100f, new Vector2(.5f, .5f));
         }
 
-        // Overhead jungle clearing. All coordinates use the same four-pixel grid
-        // as the selection layout, so the stride stays inside the inlaid track.
-        static Sprite SelectionField()
+        static Sprite SelectionMarker()
         {
-            var c = new Canvas(480, 270);
-            var rng = new System.Random(731);
-            Color32 night = Hex("#081B21"), jade = Hex("#20544C"), moss = Hex("#78B373");
-            Color32 dark = Hex("#0B2527"), bronze = Hex("#99612E"), gold = Hex("#E6AD50");
-            Color32 sun = Hex("#FFED9C"), aqua = Hex("#89F2CD"), patina = Hex("#41735B");
-            const int cx = 222, cy = 136;
-            for (int y = 0; y < c.H; y++)
-            for (int x = 0; x < c.W; x++)
-            {
-                int dx = x - cx, dy = y - cy;
-                float r = Mathf.Sqrt(dx * dx + dy * dy);
-                float patch = Mathf.PerlinNoise(x * .055f, y * .055f) - .5f;
-                float ray = Mathf.Max(0, Mathf.Sin((x - y * .54f) * .15f)) * .06f;
-                float light = 1 - r / 136 + patch * .23f + ray + rng.Next(-2, 3) * .01f;
-                var color = light < .46f ? Color32.Lerp(night, jade, light * 2.17f)
-                    : Color32.Lerp(jade, moss, (light - .46f) * 1.65f);
-                if (r > 79 && r < 91) color = dark;
-                if (r > 81 && r < 89)
-                {
-                    float block = Mathf.Atan2(dy, dx) * 16 / Mathf.PI + 16;
-                    if (block % 1 > .07f)
-                        color = Color32.Lerp(jade, patina, r < 87 ? .35f + .15f * ((int)block % 3) : 1);
-                }
-                if (Mathf.Abs(r - 80) < .62f) color = aqua;
-                if (Mathf.Abs(r - 90) < .65f) color = gold;
-                if (Mathf.Abs(r - 75) < .52f && Mathf.Abs(dx * dy) > 800) color = patina;
-                c.Set(x, y, color);
-            }
-
-            // Two-tone fern fronds overlap the outer edge of the clearing.
-            for (int i = 0; i < 96; i++)
-            {
-                float angle = (float)rng.NextDouble() * 2 * Mathf.PI;
-                float vx = Mathf.Cos(angle), vy = Mathf.Sin(angle);
-                int radius = rng.Next(94, 130);
-                int x = cx + Mathf.RoundToInt(vx * radius), y = cy + Mathf.RoundToInt(vy * radius);
-                int len = Mathf.Min(rng.Next(12, 36), 132 - radius);
-                float fade = Mathf.Clamp01((122 - Mathf.Abs(y - cy)) / 32f);
-                var leaf = Color32.Lerp(night, Color32.Lerp(jade, patina, (float)rng.NextDouble() * .75f), fade);
-                var shade = Color32.Lerp(night, jade, fade);
-                for (int j = 0; j < len; j += 3)
-                {
-                    float u = x + vx * j, v = y + vy * j;
-                    float w = 2 + 6 * Mathf.Sin(j * Mathf.PI / len);
-                    for (int s = -1; s <= 1; s += 2)
-                        c.Triangle(u, v, u + vx * 4, v + vy * 4,
-                            u - vx * 5 - s * vy * w, v - vy * 5 + s * vx * w, s == 1 ? leaf : shade);
-                }
-                c.Line(x, y, x + (int)(vx * len), y + (int)(vy * len), 1, dark);
-            }
-
-            void Diamond(int x, int y, int r, Color32 col)
-            {
-                for (int t = -r; t <= r; t++)
-                {
-                    int w = r - Mathf.Abs(t);
-                    c.Rect(x - w, y + t, 2 * w + 1, 1, col);
-                }
-            }
-            for (int i = 0; i < 16; i++)
-            {
-                float a = i * Mathf.PI / 8;
-                int x = cx + Mathf.RoundToInt(85 * Mathf.Cos(a)), y = cy + Mathf.RoundToInt(85 * Mathf.Sin(a));
-                int r = i % 4 == 0 ? 8 : i % 2 == 0 ? 5 : 3;
-                Diamond(x, y, r, dark);
-                Diamond(x, y, r - 1, gold);
-                Diamond(x, y, r - 2, bronze);
-                Diamond(x, y, r / 2, i % 4 == 0 ? aqua : sun);
-            }
-            for (int i = 0; i < 150; i++)
-            {
-                int x = rng.Next(-74, 75), y = rng.Next(-74, 75);
-                if (x * x + y * y >= 5300 || Mathf.Abs(x) < 23) continue;
-                c.Line(cx + x, cy + y, cx + x + 1, cy + y + 2, 1, patina);
-                c.Line(cx + x, cy + y, cx + x - 1, cy + y + 1, 1, moss);
-            }
-            for (int i = 0; i < 90; i++)
-            {
-                int x = rng.Next(118, 324), y = rng.Next(38, 231);
-                if (Mathf.Abs(x - cx) < 35) continue;
-                int r = i % 7 == 0 ? 2 : 0;
-                c.Rect(x - r, y, 1 + r * 2, 1, gold);
-                c.Rect(x, y - r, 1, 1 + r * 2, sun);
-            }
-
-            void Plaque(int x, int y, int w, int h, int bevel, Color32 col)
-            {
-                for (int row = 0; row < h; row++)
-                {
-                    int cut = Mathf.Max(0, bevel - Mathf.Min(row, h - row - 1));
-                    c.Rect(x + cut, y + row, w - 2 * cut, 1, col);
-                }
-            }
-            Plaque(324, 39, 140, 194, 9, night);
-            Plaque(325, 40, 138, 192, 8, bronze);
-            Plaque(325, 42, 138, 190, 8, gold);
-            Plaque(326, 43, 136, 188, 7, dark);
-            Plaque(328, 45, 132, 184, 6, jade);
-            Plaque(329, 46, 130, 182, 5, Hex("#0F2D30"));
-            foreach (int y in new[] { 99, 230, 43 })
-            {
-                c.Rect(338, y, 113, 1, y == 99 ? patina : bronze);
-                Diamond(394, y, 4, dark);
-                Diamond(394, y, 2, gold);
-                c.Set(394, y, sun);
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                int x = i == 0 ? 65 : i == 1 ? cx : 394;
-                int w = i == 1 ? 75 : 48;
-                c.Rect(x - w, 238, 2 * w, 1, bronze);
-                Diamond(x, 238, 5, night);
-                Diamond(x, 238, 3, gold);
-                Diamond(x, 238, 1, sun);
-            }
-            return c.ToSprite("selection_field", 100f, new Vector2(.5f, .5f));
-        }
-
-        static Sprite SkillEmblem(string name)
-        {
-            var c = new Canvas(48, 48);
-            Color32 gold = Hex("#FFBF48"), sun = Hex("#FFF0BA"), mint = Hex("#83FFCC");
-            Color32 dark = Hex("#10292B"), orange = Hex("#EB7745"), blue = Hex("#4FABFF");
-            c.Ellipse(24, 23, 23, 23, Hex("#06161B"));
-            c.Ellipse(24, 24, 22, 22, Hex("#97532D"));
-            c.Ellipse(24, 25, 22, 22, gold);
-            c.Ellipse(24, 24, 20, 20, dark);
-            c.Ellipse(24, 24, 18, 18, Hex("#225751"));
-            c.Ellipse(24, 23, 17, 17, dark);
-            c.Line(8, 39, 14, 43, 2, sun);
-            switch (name)
-            {
-                case "Hud/emblem_comps": // sprint chevrons
-                    for (int x = 12; x <= 24; x += 12)
-                    {
-                        c.Line(x, 33, x + 9, 24, 4, x == 12 ? orange : sun);
-                        c.Line(x, 15, x + 9, 24, 4, gold);
-                    }
-                    break;
-                case "Hud/emblem_trike":
-                    for (int x = 13; x <= 27; x += 14)
-                    {
-                        c.Triangle(x, 18, x + 6, 38, x + 8, 18, sun);
-                        c.Triangle(x + 4, 18, x + 6, 38, x + 8, 18, gold);
-                    }
-                    c.Triangle(20, 12, 24, 26, 28, 12, orange);
-                    break;
-                case "Hud/emblem_ankylo":
-                case "Hud/emblem_para":
-                    c.Rect(13, 22, 22, 12, gold);
-                    c.Triangle(13, 23, 35, 23, 24, 10, gold);
-                    c.Rect(16, 23, 16, 8, dark);
-                    c.Triangle(16, 24, 32, 24, 24, 14, dark);
-                    if (name == "Hud/emblem_para")
-                    {
-                        c.Ellipse(21, 26, 3, 3, orange);
-                        c.Ellipse(27, 26, 3, 3, orange);
-                        c.Triangle(18, 26, 30, 26, 24, 19, orange);
-                    }
-                    else c.Line(24, 17, 24, 30, 3, mint);
-                    break;
-                case "Hud/emblem_trex":
-                    c.Line(12, 30, 34, 35, 4, orange);
-                    c.Line(12, 29, 13, 16, 3, orange);
-                    c.Line(13, 16, 33, 13, 4, orange);
-                    for (int x = 16; x <= 30; x += 7)
-                    {
-                        c.Triangle(x, 30, x + 5, 31, x + 3, 23, sun);
-                        c.Triangle(x, 16, x + 5, 16, x + 3, 21, gold);
-                    }
-                    break;
-                case "Hud/emblem_dein":
-                    c.Triangle(15, 17, 21, 32, 36, 37, blue);
-                    c.Triangle(15, 17, 30, 22, 36, 37, blue);
-                    c.Line(12, 13, 33, 34, 2, sun);
-                    c.Line(22, 22, 30, 24, 1, dark);
-                    break;
-                case "Hud/emblem_pter":
-                    for (int i = 0; i < 3; i++)
-                        c.Triangle(13, 15 + i * 6, 34 + i * 2, 22 + i * 7, 21, 14 + i * 6, i == 2 ? sun : mint);
-                    c.Line(14, 14, 17, 28, 3, sun);
-                    break;
-            }
-            return c.ToSprite(name, 100f, new Vector2(.5f, .5f));
+            var c = new Canvas(14, 10);
+            c.Triangle(0, 9, 14, 9, 7, 0, Hex("#482F13"));
+            c.Triangle(1, 9, 13, 9, 7, 2, Hex("#F6B448"));
+            c.Triangle(2, 9, 12, 9, 7, 5, Hex("#FFF0BA"));
+            return c.ToSprite("selection_marker", 100f, new Vector2(.5f, .5f));
         }
 
         static Sprite SkillGlow()

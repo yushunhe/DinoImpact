@@ -14,56 +14,66 @@ OUTPUT = ART.parents[1] / 'Assets/Resources/Dino'
 SOURCES = ART / 'dinosaur-poses'
 
 
-def restore_trike_socket(frame, edge, side, rise):
-    # Blend the white eye into the surrounding skin, row by row.
-    for y in range(27 - rise, 32 - rise):
-        outer = frame.getpixel((edge, y))
-        inner = frame.getpixel((edge + 5 * side, y))
-        for offset in range(1, 5):
-            weight = offset / 5
-            rgb = tuple(round(a + (b - a) * weight) for a, b in zip(outer[:3], inner[:3]))
-            frame.putpixel((edge + offset * side, y), (*rgb, 255))
-
-
-def overhead_eyes(frame, species, resting, rise=0):
+def overhead_eyes(frame, species, resting):
     draw = ImageDraw.Draw(frame)
-    # Blend the original sockets into the skin, then place the visible iris on the
-    # head silhouette. The trike's horns sit outside that head contour.
-    if species == 'trike':
-        for x, side in ((23, 1), (62, -1)):
-            restore_trike_socket(frame, x, side, rise)
-            y = 27 - rise
-            draw.line([(x + side, y - 1), (x, y), (x, y + 1), (x + side, y + 1)], fill='#1c2715')
-            if not resting:
-                draw.point((x, y), fill='#b99142')
-    elif species == 'ankylo':
+    if species == 'ankylo':
         for x in (23, 41):
-            draw.point((x, 11), fill='#322819' if resting else '#b2a078')
-            draw.point((x, 12), fill='#322819')
+            draw.point((x, 13), fill='#362012' if resting else '#edab46')
+            draw.point((x, 14), fill='#2d190e')
+    elif species == 'dein':
+        # Both tail-whip drawings have a wider canvas and a lower brow.
+        whip = frame.width == 244
+        y = 17 if whip else 14
+        edges = (114, 129) if whip else (29, 43)
+        for edge, side in zip(edges, (1, -1)):
+            # Continue the blue brow over the socket. Only the thin outer
+            # rim of the iris is visible from the same angle as the rex.
+            for dy, inset in ((-3, 2), (-2, 2), (-1, 1), (0, 1), (1, 1), (2, 1)):
+                x = edge + side * inset
+                draw.line((x, y + dy, edge + 3 * side, y + dy), '#1c4da5')
+                draw.point((x, y + dy), '#12285a')
+            draw.point((edge + side, y), '#0c1834' if resting else '#aa6923')
+            draw.point((edge + 2 * side, y), '#0e2049')
 
 
-def shade_trike(frame, shading):
+def shade_trike(frame, shading, rise, resting):
+    # Keep the skull rigid through the stride. The frill overlaps the moving
+    # shoulders, with its own shadow just below the last row of bone knobs.
+    head = shading.crop((0, 0, frame.width, 75))
+    head.putalpha(head.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
+    draw = ImageDraw.Draw(head)
+    for x in (29, 56):
+        draw.line((x, 29, x, 31), '#23220e')
+        if not resting:
+            draw.point((x, 30), '#c18329')
+    # Remove the old frill, leaving a strip of neck under the bobbing head.
+    frame.paste((0, 0, 0, 0), (0, 0, frame.width, 68))
+    frame.paste((31, 46, 19, 255), (15, 68, 71, 75))
+    frame.alpha_composite(head, (0, -rise))
+
     # Transfer only skin colors, keeping the artist's original registration.
-    def skin_row(sprite, y):
+    def skin_row(sprite, y, painted=False):
         colors = {}
         for x in range(sprite.width):
             r, g, b, alpha = sprite.getpixel((x, y))
-            if alpha >= 128 and g - r >= 8 and r > b:
+            if alpha >= 128 and r > b and (g >= .85 * r if painted else g - r >= 8):
                 colors[x] = (r, g, b, alpha)
         return colors
 
-    for y in range(70, frame.height):
-        skin, tones = skin_row(frame, y), skin_row(shading, y)
+    for y in range(75, frame.height):
+        skin, tones = skin_row(frame, y), skin_row(shading, y, painted=True)
         if len(skin) < 2 or len(tones) < 2:
             continue
         left, right = min(skin), max(skin)
         tone_left, tone_right = min(tones), max(tones)
-        mix = min(1, (y - 70) / 6) * .62
+        # The planted feet change the row width. Anchor the torso texture to
+        # the saddle, then follow the moving tail below the haunches.
+        follow = min(1, max(0, (y - 122) / 12))
         for x, color in skin.items():
-            source_x = tone_left + round((x - left) * (tone_right - tone_left) / (right - left))
-            tone = tones.get(source_x)
+            aligned = tone_left + (x - left) * (tone_right - tone_left) / (right - left)
+            tone = tones.get(round(x + follow * (aligned - x)))
             if tone:
-                rgb = tuple(round(a + (b - a) * mix) for a, b in zip(color[:3], tone[:3]))
+                rgb = tuple(round(a + (b - a) * .62) for a, b in zip(color[:3], tone[:3]))
                 frame.putpixel((x, y), (*rgb, color[3]))
 
 
@@ -156,30 +166,35 @@ def trike_legs(frame, front, hind, phase):
     return Image.alpha_composite(legs, frame)
 
 
-def comps_body(pose, phase):
-    # The free arms counter the stride. Keep the saddle and its pivot fixed.
+def comps_body(pose, phase, resting):
+    # Keep the original open-arm silhouette. The claws lead the elbow
+    # through a shallow arc while the shoulder stays attached to the saddle.
     sx, sy = pose.width / 47, pose.height / 180
-    swing = (1, .71, 0, -.71, -1, -.71, 0, .71)[phase]
-    lag = (0, .71, 1, .71, 0, -.71, -1, -.71)[phase]
-    reach = (1, 2, 1, 0)[phase % 4]
-    columns = (0, 8, 18, 29, 39, 47)
+    wave = (1, .71, 0, -.71, -1, -.71, 0, .71)
+    swing = 0 if resting else wave[phase]
+    lag = 0 if resting else wave[phase - 2]
+    reach = 0 if resting else (1, 2, 1, 0)[phase % 4]
+    columns = (0, 8, 17, 30, 39, 47)
     grid = []
-    for y, arms, hips in ((0, 0, 0), (37, 0, 0), (48, 1, 0), (62, .7, 0),
-                          (77, 0, 0), (91, 0, .7), (106, 0, 1), (117, 0, 0)):
+    # Row, arm travel, hip rotation. Anchor the neck independently.
+    for y, arms, hips in ((0, 0, 0), (22, 0, 0), (36, 1, 0), (48, 1, 0),
+                          (64, .45, 0), (77, 0, 0), (91, 0, .7),
+                          (106, 0, 1), (117, 0, 0)):
         row = []
         for x, side in zip(columns, (-1, -1, 0, 0, 1, 1)):
-            dx = side * arms * (reach - 1) - hips * lag
-            dy = side * (arms * 4 - hips * 3) * swing
-            if y <= 37 or (y == 48 and side == 0):
+            dx = -hips * lag
+            if side:
+                dx -= arms * (side + 1.5 * swing)
+            dy = side * (arms * (5.5 * swing - lag) - hips * 2.5 * swing)
+            if side == 0 and y <= 48:
                 dy -= reach
             row.append(((x - dx) * sx, (y - dy) * sy))
         grid.append((y, row))
 
-    # Register the painted tail along its spine. The red tip changes direction
-    # after the base, with less lateral travel than the original two-pose flip.
-    for y, spine, lead, follow in ((124, 23.5, 1, -1), (135, 26, 4, -1),
-                                   (148, 30, 8, 1), (160, 34, 11, 4),
-                                   (170, 39, 13, 7), (180, 46, 15, 10)):
+    # Let the tail follow the hip turn, keeping the red tip inside the stride.
+    for y, spine, lead, follow in ((124, 23.5, 1, -1), (135, 26, 3, -1),
+                                   (148, 30, 5, 1), (160, 34, 7, 3),
+                                   (170, 39, 8, 6), (180, 46, 8, 9)):
         shift = 23.5 + lead * swing + follow * lag - spine
         grid.append((y, [((x - shift) * sx, y * sy) for x in columns]))
     frame = warp_pose(pose, columns, grid, sx, sy).resize((47, 180), Image.Resampling.BOX)
@@ -190,15 +205,17 @@ def comps_body(pose, phase):
 def comps_leg(phase, feet):
     # Left leg viewed from above. Knee reaches ahead of the hip, hock folds
     # back, toes curl during recovery and open again before landing.
+    # The planted foot moves back 12 px per base-speed pose. Keep the
+    # recovery close to the hip so the knee doesn't flash outside the flank.
     knee, hock, ankle, toes = (
-        ((11, 98), (15, 134), (16, 146), 0),
-        ((10, 93), (12, 130), (13, 140), 1),
-        ((8, 87), (10, 121), (10, 125), 2),
-        ((7, 80), (10, 119), (8, 116), 3),
-        ((7, 78), (12, 101), (12, 91), 3),
-        ((9, 81), (14, 109), (13, 100), 3),
-        ((12, 86), (14, 121), (12, 122), 3),
-        ((12, 93), (16, 128), (16, 133), 1),
+        ((12, 98), (15, 130), (16, 144), 3),
+        ((11, 94), (13, 133), (14, 146), 0),
+        ((10, 88), (11, 125), (11, 133), 1),
+        ((10, 84), (11, 112), (10, 113), 2),
+        ((10, 82), (12, 104), (12, 97), 3),
+        ((11, 84), (13, 107), (13, 108), 3),
+        ((12, 88), (14, 113), (14, 120), 3),
+        ((12, 94), (15, 120), (16, 132), 3),
     )[phase]
     layer = Image.new('RGBA', (47, 180))
     draw = ImageDraw.Draw(layer)
@@ -228,16 +245,16 @@ def export_comps():
     # Clear the old head, forward knee and trailing leg from the body layer.
     draw = ImageDraw.Draw(pose)
     clear = (0, 0, 0, 0)
-    draw.rectangle((0, 0, pose.width, 219), clear)
+    draw.rectangle((0, 0, pose.width, 279), clear)
     flank = pose.crop((0, 580, 91, 700))
     pose.paste(flank.transpose(Image.Transpose.FLIP_LEFT_RIGHT), (pose.width - 91, 580))
     draw.polygon([(0, 866), (88, 866), (117, 901), (145, 920), (162, 957),
                   (171, 1026), (171, 1220), (0, 1220)], clear)
 
     # The brow hides most of each eye in the overhead view.
-    colors = dict(zip('#mdsewhbgrta', (
-        '15141a 51566a 8b98ac b6bac7 d9d9df e7e5e3 fff6df '
-        '504139 8e7961 bda481 ddc8a4 95602d').split()))
+    colors = dict(zip('#mdsewhbgrtavpfR', (
+        '15141a 302735 594859 92909e d9d9df e7e5e3 fff6df '
+        '654229 af7335 e3a453 f9cc70 ffad25 806876 771723 c02024 ff4630').split(), strict=True))
     head = (SOURCES / 'comps-head.txt').read_text()
     feet = [ground_strides.pixel_tile(tile, dict(zip('#bgrtc', '19151a 63340e a8601a d68d31 f3bd55 ffe0ab'.split())))
             for tile in (SOURCES / 'comps-feet.txt').read_text().strip().split('\n\n')]
@@ -246,11 +263,12 @@ def export_comps():
                               'run1', 'run1a', 'run1b', 'run1c', 'sleep')):
         resting = name == 'sleep'
         phase = i % 8
-        body, reach = comps_body(pose, phase)
+        body, reach = comps_body(pose, phase, resting)
         face = ground_strides.pixel_tile(head, {**colors, 'a': colors['m']} if resting else colors)
-        body.alpha_composite(face, (16, 3 - reach))
-        frame = legs[phase].copy()
-        frame.alpha_composite(legs[(phase + 4) % 8].transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+        body.alpha_composite(face, (16, 2 - reach))
+        frame = legs[5 if resting else phase].copy()
+        opposite = 5 if resting else (phase + 4) % 8
+        frame.alpha_composite(legs[opposite].transpose(Image.Transpose.FLIP_LEFT_RIGHT))
         frame.alpha_composite(body)
         frame.save(OUTPUT / f'mount_comps_{name}.png')
 
@@ -259,10 +277,11 @@ def export(species, poses, size, shading=None):
     def prepare(pose, resting=False, rise=0):
         frame = pose.resize(size, Image.Resampling.BOX)
         alpha = frame.getchannel('A').point(lambda a: 255 if a >= 128 else 0)
-        if shading is not None:
-            shade_trike(frame, shading)
-        overhead_eyes(frame, species, resting, rise)
         frame.putalpha(alpha)
+        if shading is not None:
+            shade_trike(frame, shading, rise, resting)
+        else:
+            overhead_eyes(frame, species, resting)
         return frame
 
     prepare(poses[0], resting=True).save(OUTPUT / f'mount_{species}_sleep.png')
@@ -297,7 +316,7 @@ def paintwork_row(y, landmarks):
     return landmarks[-1][1]
 
 
-def paint_pose(source, crop, size, art, landmarks, sleeping=False):
+def paint_pose(source, crop, size, art, landmarks):
     frame = source.crop(crop).resize(size, Image.Resampling.BOX)
     source_rows = frame.load()
     paint_rows = art.load()
@@ -315,10 +334,6 @@ def paint_pose(source, crop, size, art, landmarks, sleeping=False):
                 sample = round(painted[0] + progress * (painted[-1] - painted[0]))
                 pr, pg, pb, pa = paint_rows[sample, ref_y]
                 weight = .76 if pa >= 128 else 0
-                if sleeping and source_y < 1000 and (min(r, g, b) > 215 or
-                                                     (pr - pb > 50 and pg > 100)):
-                    r, g, b = (62, 70, 83)
-                    weight = 0
                 source_rows[x, y] = (*map(round, (r + (pr - r) * weight,
                                                   g + (pg - g) * weight,
                                                   b + (pb - b) * weight)), 255)
@@ -490,15 +505,17 @@ def export_dein():
             source = original.convert('RGBA')
         with Image.open(SOURCES / f'chilong{index + 1}.png') as opposite:
             dein_body(source, opposite.convert('RGBA'), dein_crop)
+        body = paint_pose(source, dein_crop, dein_size, dein, dein_rows)
+        blue_plumage(body, palette, body_only=True)
         if name == 'run':
             # Both feet rest under the haunches at the swap point.
             rest = dein_leg(((23, 72), (23, 97), (22, 96), 2), talons)
             rest.alpha_composite(rest.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
-            frame = paint_pose(source, dein_crop, dein_size, dein, dein_rows, sleeping=True)
-            rest.alpha_composite(blue_plumage(frame, palette, body_only=True))
+            rest.alpha_composite(body)
+            overhead_eyes(rest, 'dein', resting=True)
             rest.save(OUTPUT / 'mount_dein_sleep.png')
-        body = paint_pose(source, dein_crop, dein_size, dein, dein_rows)
-        export_dein_cycle(blue_plumage(body, palette, body_only=True), name, talons)
+        overhead_eyes(body, 'dein', resting=False)
+        export_dein_cycle(body, name, talons)
 
     # Register both overhead bodies to the running pose. The release tip is
     # 116 px right and 16 px above the Unity pivot, pointing along local +X.
@@ -509,22 +526,39 @@ def export_dein():
             frame = cell.crop((center - 610, 23, center + 610, 993)).resize(
                 (244, 194), Image.Resampling.BOX)
             frame.putalpha(frame.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
-            blue_plumage(frame, palette).save(OUTPUT / f'mount_dein_fire{index}.png')
+            blue_plumage(frame, palette)
+            overhead_eyes(frame, 'dein', resting=False)
+            frame.save(OUTPUT / f'mount_dein_fire{index}.png')
 
 
-if __name__ == '__main__':
-    export_comps()
+def export_trike():
     size = (86, 198)
-    with Image.open(SOURCES / 'triceratops-shaded.png') as art:
-        shading = art.convert('RGBA').crop((245, 195, 745, 1415)).resize(size, Image.Resampling.BOX)
+    with Image.open(SOURCES / 'triceratops-hide.png') as art:
+        shading = art.convert('RGBA').crop((230, 181, 762, 1415)).resize(size, Image.Resampling.BOX)
     trike = []
     for index in (1, 2):
         with Image.open(SOURCES / f'sanjiaolong{index}.png') as art:
             trike.append(art.convert('RGBA').crop((454, 490, 1146, 2090)))
     export('trike', trike, size, shading)
-    with Image.open(SOURCES / 'jialong1.png') as art:
-        ankylo = art.convert('RGBA').crop((510, 730, 1090, 2228))
-    export('ankylo', [ankylo], (65, 162))
+
+
+def export_ankylo():
+    size = (65, 162)
+    with Image.open(SOURCES / 'ankylosaurus-hide.png') as art:
+        body = art.convert('RGBA').crop((171, 0, 821, art.height))
+    # Register the painted tail to the rightmost stride key. Keep the
+    # entire club on one offset so it stays rigid through the swing.
+    sx, sy = body.width / size[0], body.height / size[1]
+    columns = (0, size[0])
+    offsets = ((0, 0), (93, 0), (108, 3.5), (124, 4.5), (162, 4.5))
+    grid = [(y, [((x - dx) * sx, y * sy) for x in columns]) for y, dx in offsets]
+    export('ankylo', [warp_pose(body, columns, grid, sx, sy)], size)
+
+
+if __name__ == '__main__':
+    export_comps()
+    export_trike()
+    export_ankylo()
     ground_strides.export_rex(SOURCES, OUTPUT)
     ground_strides.export_para(SOURCES, OUTPUT)
     pterosaur.export(SOURCES, OUTPUT)

@@ -3,11 +3,15 @@ local Data = require("dino_data")
 local Config = require("dino_config")
 local I = require("input")
 local fx = require("fx")
-local C = Config.colors
 local roster = Data.starters
 local Selection = {}
 local widgets, index, elapsed, frame, onAction
-local gold, cream, mint = "#FFCF65", "#FFF4D7", "#91E3CC"
+local gold, cream, sage = "#F4BD65", "#FFF1CF", "#C1CA93"
+local portraitY = 891
+
+local function portraitX(i)
+    return 838 + (i - (#roster + 1) / 2) * 168
+end
 
 local function widget(name)
     widgets[#widgets + 1] = name
@@ -18,12 +22,17 @@ local function icon(name, sprite, x, y, w, h)
     Host.ui.icon(widget(name), sprite, x / 1920, y / 1080, w, h)
 end
 
-local function label(name, text, x, y, size, color, align)
-    Host.ui.label(widget(name), text, x / 1920, y / 1080, size, color, align or "center")
+local function label(name, text, x, y, size, color, face, width)
+    Host.ui.label(widget(name), text, x / 1920, y / 1080, size, color, "center", face, width)
 end
 
 function Selection.key()
     return roster[index]
+end
+
+local function showPose(sprite)
+    Host.ui.setIcon("pick_run", sprite)
+    Host.ui.setIcon("pick_shadow", sprite)
 end
 
 local function choose(i)
@@ -34,17 +43,20 @@ local function choose(i)
     local d = Data.mounts[key]
     for j, other in ipairs(roster) do
         local selected = j == i
-        Host.ui.setButtonColors("pick_" .. other, selected and gold or "#153734", cream)
-        Host.ui.setColor("pick_name_" .. other, selected and "#192825" or cream)
-        Host.ui.setScale("pick_face_" .. other, selected and 1.09 or .92)
+        local name = "pick_" .. other
+        Host.ui.setButtonColors(name, selected and "#FFFFFF" or "#BCBAA6", cream)
+        Host.ui.setScale(name, selected and 1.18 or .94)
+        Host.ui.setOffset(name, 0, selected and -9 or 0)
     end
-    Host.ui.setPos("pick_glow", 110 / 1920, (198 + (i - 1) * 112) / 1080)
-    Host.ui.setIcon("pick_run", d.run[1])
-    Host.ui.setScale("pick_run", key == "trex" and .72 or 1)
+    Host.ui.setPos("pick_marker", portraitX(i) / 1920, (portraitY - 112) / 1080)
+    showPose(d.run[1])
+    local scale = key == "trex" and .72 or 1
+    Host.ui.setScale("pick_run", scale)
+    Host.ui.setScale("pick_shadow", scale)
     Host.ui.setIcon("pick_emblem", "Hud/emblem_" .. key)
     Host.ui.setText("pick_title", d.label)
     Host.ui.setText("pick_skill", d.skillName)
-    Host.ui.setText("pick_trigger", d.active and "ACTIVE   /   SPACE" or "PASSIVE   /   AUTOMATIC")
+    Host.ui.setText("pick_trigger", d.active and "ACTIVE   /   SPACE" or "PASSIVE")
     local duration = d.chargeDur or d.jumpDur or d.flyDur
     local description = d.summary
     if d.boostMul then
@@ -72,43 +84,42 @@ end
 
 function Selection.init(action)
     onAction, widgets, index = action, {}, nil
-    Host.ui.panel(widget("pick_backdrop"), .5, .5, 6000, 6000, "#091C1E")
-    icon("pick_field", "Hud/selection_field", 960, 540, 1920, 1080)
-    label("pick_heading", "CHOOSE A DINO", 261, 83, 39, gold)
-    label("pick_title", "", 888, 83, 52, cream)
-    label("pick_details", "SKILL GUIDE", 1576, 83, 39, gold)
+    Host.ui.panel(widget("pick_backdrop"), .5, .5, 6000, 6000, "#141708")
+    icon("pick_field", "Hud/selection_clearing", 960, 540, 1920, 1080)
+    local firstPose = Data.mounts[roster[1]].run[1]
+    icon("pick_shadow", firstPose, 1233, 469, 556, 584)
+    Host.ui.setColor("pick_shadow", "#2A180D61")
+    icon("pick_run", firstPose, 1250, 447, 556, 584)
 
-    -- The full row is clickable. Portraits and text let pointer events through.
-    for i, key in ipairs(roster) do
-        local y = 198 + (i - 1) * 112
-        local slot = i
-        Host.ui.button(widget("pick_" .. key), "", 261 / 1920, y / 1080, 418, 96,
-            function() if index then choose(slot) end end, "roster")
-        label("pick_name_" .. key, Data.mounts[key].label, 176, y, 24, cream, "left")
-    end
-    icon("pick_glow", "Hud/skill_glow", 110, 198, 142, 142)
-    for i, key in ipairs(roster) do
-        icon("pick_face_" .. key, "Hud/" .. key, 110, 198 + (i - 1) * 112, 96, 96)
-    end
-
-    icon("pick_shadow", "shadow", 896, 548, 258, 186)
-    icon("pick_run", Data.mounts.comps.run[1], 888, 535, 530, 614)
-    icon("pick_emblem", "Hud/emblem_comps", 1576, 280, 192, 192)
-    label("pick_skill", "", 1576, 423, 43, gold)
-    label("pick_trigger", "", 1576, 480, 23, mint)
-    label("pick_desc", "", 1576, 584, 26, cream)
-    local titles = { "RUN SPEED", "STAMINA", "SKILL USES" }
+    -- The shaded left side of the clearing doubles as the reading area.
+    local x = 427
+    label("pick_heading", "CHOOSE YOUR DINO", x, 112, 28, gold)
+    label("pick_title", "", x, 182, 61, "#FFFFFF", "stat", 694)
+    icon("pick_emblem", "Hud/emblem_comps", x, 311, 148, 148)
+    label("pick_skill", "", x, 418, 43, cream)
+    label("pick_trigger", "", x, 468, 24, gold)
+    label("pick_desc", "", x, 556, 29, cream)
+    local titles = { "SPEED", "STAMINA", "SKILL USES" }
     for i, stat in ipairs({ "speed", "stamina", "uses" }) do
-        local y = 731 + (i - 1) * 66
-        label("pick_stat_" .. stat, titles[i], 1366, y, 23, mint, "left")
-        label("pick_" .. stat, "", 1786, y, 31, cream, "right")
+        local column = x + (i - 2) * 209
+        label("pick_stat_" .. stat, titles[i], column, 659, 23, sage)
+        label("pick_" .. stat, "", column, 705, 36, cream)
     end
-    Host.ui.button(widget("pick_back"), "BACK", 261 / 1920, 996 / 1080, 346, 68, back, "home")
-    Host.ui.button(widget("pick_start"), "START RUN", 1576 / 1920, 996 / 1080, 434, 78, confirm, "start")
-    Host.ui.setButtonColors("pick_back", "#173D36", cream)
-    Host.ui.setButtonColors("pick_start", C.buttonHi, C.darkText)
-    label("pick_hint", "<color=#FFCF65>W / S</color>   SELECT       <color=#FFCF65>ENTER</color>   START       <color=#FFCF65>ESC</color>   BACK",
-        888, 996, 23, cream)
+
+    -- The portrait itself is the hit target for both mouse and touch.
+    for i, key in ipairs(roster) do
+        local slot, name = i, "pick_" .. key
+        Host.ui.button(widget(name), "", portraitX(i) / 1920, portraitY / 1080, 135, 135,
+            function() if index then choose(slot) end end)
+        Host.ui.setIcon(name, "Hud/" .. key)
+    end
+    icon("pick_marker", "Hud/selection_marker", portraitX(1), portraitY - 112, 40, 29)
+    Host.ui.button(widget("pick_back"), "", 132 / 1920, portraitY / 1080, 126, 126, back, "popup_home")
+    Host.ui.button(widget("pick_start"), "", 1666 / 1920, portraitY / 1080, 394, 133, confirm, "popup_start_run")
+    Host.ui.setButtonColors("pick_back", "#FFFFFF", cream)
+    Host.ui.setButtonColors("pick_start", "#FFFFFF", cream)
+    label("pick_hint", "<color=#F4BD65>A / D</color>   SELECT       <color=#F4BD65>ENTER</color>   START       <color=#F4BD65>ESC</color>   BACK",
+        838, 1015, 23, cream)
     if Host.ui.fitGroup then Host.ui.fitGroup("pick_") end
     for _, name in ipairs(widgets) do Host.ui.show(name, false) end
 end
@@ -139,7 +150,7 @@ function Selection.update(dt)
     local nextFrame = 1 + math.floor(elapsed / run.frameTime + 1e-7) % #run
     if nextFrame ~= frame then
         frame = nextFrame
-        Host.ui.setIcon("pick_run", run[frame])
+        showPose(run[frame])
     end
 end
 

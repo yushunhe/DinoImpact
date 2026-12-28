@@ -431,11 +431,11 @@ namespace DinoImpact
             ui.Set("label", Fn((s, a) =>
             {
                 string face = StrArg(a, 7);
-                if (face == "stat" || face == "badge")
+                if (face == "stat" || face == "badge" || face == "amber")
                 {
                     _ui.SpriteNumber(StrArg(a, 0), FArg(a, 2, .5), FArg(a, 3, .5),
                         FArg(a, 8, 150), FArg(a, 4, 40), ColorArg(a, 5, Color.white),
-                        DinoPixelArt.NumberGlyphs(face == "badge"));
+                        DinoPixelArt.NumberGlyphs(face));
                     _ui.SetText(StrArg(a, 0), StrArg(a, 1));
                     return DynValue.Nil;
                 }

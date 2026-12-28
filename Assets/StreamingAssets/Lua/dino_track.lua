@@ -21,6 +21,7 @@ local T = {
     nextChase = 0,
     nextGrove = 0,
     lastMountY = 0,
+    eggSoundT = 0,
     brakeT = 0,          -- 刹车时干扰龙的上门计时（1113）
 }
 
@@ -71,6 +72,13 @@ end
 
 function T.addEgg(x, y)
     if T.isBlocked(x, y) then return nil end
+    -- Egg rows are planned after obstacles. Never lead a rider into a log or rock.
+    for _, it in ipairs(T.items) do
+        if not it.dead and it.class == "block" then
+            local ix, iy = T.closestPoint(it, x, y)
+            if U.dist2(ix, iy, x, y) < (it.radius + Config.player.radius) ^ 2 then return nil end
+        end
+    end
     return addItem("egg", x, y, "egg")
 end
 
@@ -180,7 +188,7 @@ function T.spawnGroveField(cx, y)
         end
     end
     for _, it in ipairs(T.items) do
-        if it.type == "fruit" then
+        if it.type == "fruit" or it.guide then
             for _, crown in ipairs(field.crowns) do
                 if blocksFruitLane(crown, it.x, it.y) then return end
             end
@@ -216,6 +224,9 @@ end
 -- 多边形补 圆形/菱形 两种阵列（3-4-3 团保留）
 local function spawnEggRow(P, y)
     local cx = P:futureX(y)
+    for _, it in ipairs(T.items) do
+        if it.guide and math.abs(it.y - y) < 4 and math.abs(it.x - cx) < 6 then return end
+    end
     local mode = U.pick({ { "line", 26 }, { "vert", 24 }, { "blob", 20 },
                           { "diamond", 16 }, { "circle", 14 } })
     if mode == "line" then
@@ -352,11 +363,40 @@ local function spawnRocks(kind, x, y)
     end
 end
 
-local function spawnObstacleRow(P, y)
+local function spawnGate(cx, y)
+    local layout = U.choice(Data.gateLayouts)
+    local side = U.chance(.5) and -1 or 1
+    local lane = cx + side * layout.lane
+    for _, it in ipairs(T.items) do
+        if not it.dead and (it.mount or it.class == "block") and blocksFruitLane(it, lane, y) then return end
+    end
+    for i = -1, 1 do
+        if T.isBlocked(lane, y + i * 1.65) then return end
+    end
+    for _, node in ipairs(layout) do
+        local x, oy = cx + side * node[2], y + node[3]
+        if T.isBlocked(x, oy) or eggNear(x, oy) then return end
+    end
+    for _, node in ipairs(layout) do
+        local kind = node[1]
+        if side < 0 then
+            if kind == "log_up" then kind = "log_down"
+            elseif kind == "log_down" then kind = "log_up" end
+        end
+        addObstacle(kind, cx + side * node[2], y + node[3])
+    end
+    for i = -1, 1 do
+        local egg = T.addEgg(lane, y + i * 1.65)
+        if egg then egg.guide = true end
+    end
+    return true
+end
+
+local function spawnObstacleRow(P, y, difficulty, spacing)
     local cx = P:futureX(y)
     -- 睡觉的恐龙：换乘点（也当阻拦物处理）
     local due = y - T.lastMountY >= S.mountGapLimit
-    if due or U.chance(S.sleepChance) then
+    if due or U.chance(S.sleepChance * spacing) then
         local key = U.pick(Data.mountWeights)
         local sx = cx + (math.random() * 2 - 1) * 3.5
         if due then
@@ -378,8 +418,10 @@ local function spawnObstacleRow(P, y)
         spawnFruitRow(cx, y)
         return
     end
-    if y >= S.crossingStart and U.chance(S.crossingChance) and T.spawnSpringCrossing(cx, y) then return end
-    -- 密度上调：一行 2~4 个（原来 1~3）；阻拦类仍贴脸放，保证撞得实
+    if y >= S.crossingStart and U.chance(S.crossingChance) and T.spawnSpringCrossing(cx, y) then
+        return S.landingGap
+    end
+    if difficulty > 0 and U.chance(S.lateGateChance * difficulty) and spawnGate(cx, y) then return end
     local count = math.random(2, U.chance(.45) and 4 or 3)
     for i = 1, count do
         local lightning = U.chance(S.lightningChance)
@@ -415,6 +457,7 @@ end
 
 function T.reset(P)
     T.clear()
+    T.eggSoundT = 0
     T.nextObstacle = P.y + S.safeStart
     T.nextEgg = P.y + 4.5
     T.nextEnemy = P.y + S.safeStart + 14
@@ -487,6 +530,8 @@ end
 
 -- ------------------------------------------------------------------ update
 function T.update(dt, P)
+    T.eggSoundT = math.max(0, T.eggSoundT - dt)
+    local difficulty = P.difficulty()
     local ahead = P.y + S.ahead
     while T.nextGrove < ahead do
         local cx = P:futureX(T.nextGrove)
@@ -496,9 +541,11 @@ function T.update(dt, P)
             + math.random() * (GF.gapMax - GF.gapMin)
     end
     while T.nextObstacle < ahead do
-        spawnObstacleRow(P, T.nextObstacle)
-        T.nextObstacle = T.nextObstacle + S.obstacleGapMin
-            + math.random() * (S.obstacleGapMax - S.obstacleGapMin)
+        local lo = U.lerp(S.obstacleGapMin, S.lateGapMin, difficulty)
+        local hi = U.lerp(S.obstacleGapMax, S.lateGapMax, difficulty)
+        local spacing = (lo + hi) / (S.obstacleGapMin + S.obstacleGapMax)
+        local clearance = spawnObstacleRow(P, T.nextObstacle, difficulty, spacing)
+        T.nextObstacle = T.nextObstacle + math.max(clearance or 0, U.lerp(lo, hi, math.random()))
     end
     while T.nextEgg < ahead do
         spawnEggRow(P, T.nextEgg)
@@ -507,7 +554,7 @@ function T.update(dt, P)
     -- 干扰恐龙事件（1.2.6）
     while T.nextEnemy < ahead do
         local ex = P:futureX(T.nextEnemy)
-        if U.chance(S.enemyChance) and not T.isBlocked(ex, T.nextEnemy) then
+        if U.chance(U.lerp(S.enemyChance, S.lateEnemyChance, difficulty)) and not T.isBlocked(ex, T.nextEnemy) then
             spawnEnemyEvent(U.pick(Data.enemyWeights), P, T.nextEnemy)
         end
         T.nextEnemy = T.nextEnemy + 11 + math.random() * 9
@@ -515,7 +562,8 @@ function T.update(dt, P)
 
     local chase = Config.trex
     if P.alive and P.distance >= T.nextChase and Dino.spawnEvent("trex", P, P.y) then
-        T.nextChase = P.distance + chase.gapMin + math.random() * (chase.gapMax - chase.gapMin)
+        local gap = U.lerp(chase.gapMax - chase.gapRange, chase.gapMin, difficulty)
+        T.nextChase = P.distance + gap + math.random() * chase.gapRange
     end
 
     -- 1113 反馈：刹车停住不等于安全区，干扰龙照样上门来找（可射可躲）
@@ -609,8 +657,8 @@ function T.update(dt, P)
                     if it.class == "turn" then
                         P:forceTurn()
                         fx.sound("tick", .5)
-                    elseif P:applyEffect(it.class) and it.class == "confuse" then
-                        fx.sound("tick", .5)
+                    elseif P:applyEffect(it.class) then
+                        fx.sound(it.class == "jump" and "jump" or "tick", .5)
                     end
                 end
                 it.touching = overlap
@@ -619,24 +667,26 @@ function T.update(dt, P)
                     it.dead = true
                     remove = true
                     P:collectEgg()
-                    fx.sound(Config.juice.eggSound, .8)
+                    if T.eggSoundT <= 0 then
+                        fx.sound(Config.juice.eggSound, .52)
+                        T.eggSoundT = Config.juice.eggSoundGap
+                    end
                     fx.event("sparkle", it.x, it.baseY, .8)
                     fx.shake(Config.juice.eggShake, .15)
                 elseif it.type == "lightning" and canCollect then
                     it.dead = true
                     remove = true
                     P:collectLightning()
-                    fx.sound("boost", .9)
+                    fx.sound(Config.juice.lightningSound, .72)
                     fx.event("boost", P.x, P.y, 1.1)
                 elseif it.type == "fruit" and canCollect then
                     it.dead = true
                     remove = true
+                    fx.sound(Config.juice.fruitSound, .72)
                     if it.kind == "fruit_life" then
                         P:heal()
-                        fx.sound("coin", .9)
                         fx.event("sparkle", it.x, it.y, 1.1)
                     else
-                        fx.sound("boost", .8)
                         fx.event("boost", it.x, it.y, 1)
                     end
                     if T.onPickup then T.onPickup(it.kind) end

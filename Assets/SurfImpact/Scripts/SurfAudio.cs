@@ -97,6 +97,15 @@ namespace SurfImpact
 
         void BuildClips()
         {
+            _clips["egg"] = Make("egg", .145f, Egg);
+            _clips["fruit"] = Make("fruit", .40f, Fruit);
+            _clips["lightning"] = Make("lightning", .43f, Lightning);
+            _clips["impact"] = Make("impact", .32f, Impact);
+            _clips["bow"] = Make("bow", .19f, Bow);
+            _clips["mount"] = Make("mount", .42f, Mount);
+            _clips["roar"] = Make("roar", .61f, Roar);
+            _clips["dinoDown"] = Make("dinoDown", .95f, DinoDown);
+
             _clips["coin"] = Make("coin", .30f, Coin);
             _clips["heart"] = Make("heart", .55f, Heart);
             _clips["bolt"] = Make("bolt", .38f, Bolt);
@@ -174,6 +183,83 @@ namespace SurfImpact
         }
 
         // ---------------------------------------------------------------- SFX
+
+        // Short, damped wooden strikes. Offset strikes start at zero amplitude.
+        static float Knock(float t, float hz, float decay)
+        {
+            if (t < 0f) return 0f;
+            return (Sine(t, hz) + .32f * Sine(t, hz * 2.74f) * Mathf.Exp(-t * 52f))
+                * Mathf.Min(1f, t * 850f) * Mathf.Exp(-t * decay);
+        }
+
+        static float Breath(int i)
+        {
+            uint state = (uint)(i / 12 + 1) * 2654435761u;
+            float a = Noise(ref state);
+            state = (uint)(i / 12 + 2) * 2654435761u;
+            return Mathf.Lerp(a, Noise(ref state), i % 12 / 12f);
+        }
+
+        static float Egg(float t, int i, float dur)
+        {
+            // Brittle shell tick and a hollow, quickly rising pop.
+            float shell = Knock(t, 1590f, 165f) + .55f * Knock(t - .012f, 2070f, 150f);
+            float pop = Knock(t, 460f + 1800f * t, 33f);
+            return (.52f * shell + .25f * Breath(i) * Mathf.Exp(-t * 90f) + pop) * Env(t, dur, .001f, .025f);
+        }
+
+        static float Fruit(float t, int i, float dur)
+        {
+            float chime = Knock(t, 660f, 16f) + Knock(t - .082f, 990f, 13f);
+            return (chime + .32f * Knock(t - .10f, 1980f, 18f)) * Env(t, dur, 0, .065f);
+        }
+
+        static float Lightning(float t, int i, float dur)
+        {
+            float zip = Sine(t, 290f + 1750f * t) * (.68f + .16f * Sine(t, 48f));
+            return (zip + .27f * Breath(i)) * Env(t, dur, .008f, .32f)
+                + Knock(t, 370f, 28f) + .55f * Knock(t - .12f, 1250f, 22f);
+        }
+
+        static float Impact(float t, int i, float dur)
+        {
+            float thud = Knock(t, 148f - 212f * t, 17f) + .46f * Knock(t - .026f, 205f, 28f);
+            return (thud + .85f * Breath(i) * Mathf.Exp(-24f * t)) * Env(t, dur, .002f, .05f);
+        }
+
+        static float Bow(float t, int i, float dur)
+        {
+            return (Knock(t, 340f - 510f * t, 29f) + .52f * Breath(i) * Env(t, dur, .04f, .14f))
+                * Env(t, dur, .001f, .035f);
+        }
+
+        // Layer a low growl with a rough, breathy overtone. Slow noise varies
+        // the pitch while the fast noise breaks up the throat pulses.
+        static float Growl(float t, int i, float hz)
+        {
+            float phase = t * hz + .09f * Breath(i / 32) + .18f * Sine(t, 11f);
+            float rasp = .55f + .32f * Sine(phase, 1f) + .15f * Breath(i / 14);
+            float chest = Sine(phase, 1.98f) + .52f * Sine(phase, 3.1f);
+            return .48f * chest + rasp * (1.65f * Breath(i) + .60f * Sine(phase, 5.2f));
+        }
+
+        static float Mount(float t, int i, float dur)
+        {
+            float chirp = Sine(t, 245f + t * (1230f - t * 2060f)) + .28f * Breath(i);
+            return Knock(t, 130f, 23f) + .7f * Knock(t - .085f, 165f, 24f)
+                + .48f * chirp * Env(t, dur, .13f, .28f);
+        }
+
+        static float Roar(float t, int i, float dur)
+        {
+            return Growl(t, i, 64f + 58f * t - 88f * t * t) * Env(t, dur, .06f, .40f);
+        }
+
+        static float DinoDown(float t, int i, float dur)
+        {
+            float sigh = Growl(t, i, 88f - 39f * t) * Env(t, dur, .09f, .76f);
+            return .75f * sigh + Knock(t - .46f, 104f, 15f) + .6f * Knock(t - .61f, 82f, 14f);
+        }
 
         float Coin(float t, int i, float dur)
         {

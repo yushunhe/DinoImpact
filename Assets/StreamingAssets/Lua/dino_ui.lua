@@ -174,7 +174,7 @@ local function buildHud()
     badge("hud_quiver", "white_arrows_3", "hud_arrows", 192)
     Host.ui.icon("hud_skill_glow", "Hud/skill_glow", 1, 0, 240, 240)
     Host.ui.setOffset("hud_skill_glow", -136, 400)
-    badge("hud_mount", "comps", "hud_uses", 400)
+    badge("hud_mount", "emblem_comps", "hud_uses", 400)
 
     Host.ui.icon("hud_prompt_bg", "Hud/ribbon", .5, 0, 648, 42)
     Host.ui.label("hud_prompt", "", .5, 0, 24, C.buttonHi, "center")
@@ -232,9 +232,9 @@ local function buildDialogs()
     Host.ui.icon("results_card", "Hud/popup_frame", .5, .55, 1136, 852)
     Host.ui.icon("results_title", "Hud/popup_over", .5, .177, 680, 284)
     Host.ui.label("results_reason", "", .5, .34, 29, C.white, "center")
-    Host.ui.label("results_caption", "SCORE", .5, .397, 27, C.gold, "center")
+    Host.ui.label("results_caption", "SCORE", .5, .393, 42, "#FFFFFF", "center", "amber", 220)
     Host.ui.label("results_score", "", .5, .46, 82, "#FFFFFF", "center", "stat", 580)
-    Host.ui.label("results_best", "", .5, .652, 32, C.gold, "center")
+    Host.ui.label("results_best", "", .5, .654, 44, "#FFFFFF", "center", "amber", 540)
     Host.ui.button("results_retry", "", .454, .766, 476, 142, action("retry"), "popup_retry")
     Host.ui.button("results_menu", "", .63, .766, 136, 136, action("menu"), "popup_home")
     UI.resultsNames = { "results_bg", "results_card", "results_title", "results_reason",
@@ -408,7 +408,7 @@ function UI.resetRun()
     Host.ui.show("hud_toast", false)
     Host.ui.setVignette(false)
     UI.transitionIn(.35)
-    fx.sound("gate", .8)
+    fx.sound("roar", .65)
 end
 
 local function showToast(text)
@@ -492,7 +492,7 @@ function UI.updateHud(P, Mount)
         local info = Mount.current
         local low = updateStamina(info.stamina)
         if UI.cache.mount ~= info.key then
-            Host.ui.setIcon("hud_mount", "Hud/" .. info.key)
+            Host.ui.setIcon("hud_mount", "Hud/emblem_" .. info.key)
             if UI.cache.mount then
                 popLabel("hud_mount", 1.12, .2)
             end

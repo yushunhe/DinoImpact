@@ -36,6 +36,12 @@ D.fruitLayouts = {
       { "rock", -1.8, 1.1 }, { "log_v", 1.65, 1.9 } },
 }
 
+-- Mirrored late-run gates. The opening sits just off the predicted line.
+D.gateLayouts = {
+    { lane = 2.65, { "log_h", -.8, 0 }, { "rock_pair", 5.1, .6 }, { "rock", -4.8, 1.3 } },
+    { lane = 2.4, { "rock_pair", 0, -.7 }, { "log_up", 5.5, .4 }, { "log_down", -3.6, 1.3 } },
+}
+
 -- weighted pick for ordinary obstacle rows (1.2.5)
 D.obstacleWeights = {
     { "rock_small", 14 }, { "rock", 12 }, { "rock_pair", 6 },
@@ -65,11 +71,19 @@ local function eightPoses(prefix, frameTime, first)
 end
 
 local compsRun = eightPoses("mount_comps_run", Config.player.compsFrameTime)
+compsRun.cadenceMax = Config.player.compsCadenceMax
 local trikeRun = eightPoses("mount_trike_run", Config.player.trikeFrameTime)
 local ankyloRun = eightPoses("mount_ankylo_run", Config.player.ankyloFrameTime)
 local trexChase = eightPoses("enemy_trex_run", Config.player.trexChaseFrameTime, "enemy_trex")
 local trexRun = eightPoses("mount_trex_run", Config.player.trexFrameTime)
 local paraRun = eightPoses("mount_para_run", Config.player.paraFrameTime)
+-- Each bend has the entire running cycle, so a turn never resets a footfall.
+local paraTurns = { [-1] = {}, [1] = {} }
+for side, direction in pairs({ [-1] = "left", [1] = "right" }) do
+    for i, stage in ipairs({ "reach", "bank", "follow", "settle" }) do
+        paraTurns[side][i] = eightPoses("mount_para_turn_" .. direction .. "_" .. stage)
+    end
+end
 local paraBabyRun = eightPoses("enemy_para_baby_run", Config.player.chickFrameTime, "enemy_para_baby")
 local deinRun = eightPoses("mount_dein_run", Config.player.deinFrameTime)
 local deinJump = eightPoses("mount_dein_jump")
@@ -233,7 +247,7 @@ D.mounts = {
         summary = "Each hatchling takes one hit\nfor you. You still stop on impact.\nSteer to start running again.",
         riderSeat = .40, artistPose = true, visualScale = Config.mount.paraAdultScale,
         active = nil, passive = "shield",
-        run = paraRun,
+        run = paraRun, turns = paraTurns,
         idle = paraRun[1], sleep = "mount_para_sleep",
     },
     pter = {

@@ -92,6 +92,12 @@ do
     local icons, texts, visible = host._debug.icons(), host._debug.texts(), host._debug.visible()
     check(host._debug.click("menu_start") and Game.state == "selecting", "start opens the roster")
     check(visible.pick_run and not visible.menu_bg and not visible.hud_mount, "selection has its own screen")
+    check(icons.pick_field == "Hud/selection_clearing" and visible.pick_marker,
+        "the clearing and selection marker open with the roster")
+    step(.01, { left = true })
+    check(texts.pick_title == Data.mounts.para.label, "left wraps to the last portrait")
+    step(.01, { right = true })
+    check(texts.pick_title == Data.mounts.comps.label, "right wraps to the first portrait")
     local run = Data.mounts.comps.run
     check(icons.pick_run == run[1], "preview starts on the first stride")
     step(run.frameTime * 1.1)
@@ -115,18 +121,24 @@ do
         step(.01, { confirm = true })
         host._debug.click("pick_" .. key)
         check(Game.state == "selecting" and icons.pick_run == d.run[1] and texts.pick_title == d.label
+            and icons["pick_" .. key] == "Hud/" .. key
             and icons.pick_emblem == "Hud/emblem_" .. key and texts.pick_skill == d.skillName
             and not texts.pick_desc:find("%%s") and texts.pick_uses == tostring(d.uses),
             key .. " portrait updates the preview, skill and charges")
+        local emblem = icons.pick_emblem
         local complete = true
         for i = 1, #d.run do
             step(d.run.frameTime)
             complete = complete and icons.pick_run == d.run[1 + i % #d.run]
+                and icons.pick_shadow == icons.pick_run
         end
         check(complete, key .. " displays every stride pose once per loop at exact frame intervals")
         step(.01, { confirm = true })
-        check(Game.state == "playing" and not visible.pick_run and P.spriteSet == d and P.mountMul == d.speedMul
-            and icons.hud_mount == "Hud/" .. key and M.current.uses == d.uses and M.mountCount == 0
+        check(icons.hud_mount == emblem and icons.hud_mount ~= icons["pick_" .. key],
+            key .. " carries the action badge into the run and keeps the portrait for selection")
+        check(Game.state == "playing" and not visible.pick_run and not visible.pick_marker
+            and not visible.pick_field and P.spriteSet == d and P.mountMul == d.speedMul
+            and icons.hud_mount == "Hud/emblem_" .. key and M.current.uses == d.uses and M.mountCount == 0
             and M.current.stamina == Config.mount.staminaSeconds and P.distance == 0,
             key .. " starts with full stamina, correct skills and zero swaps")
         if key == "dein" then
@@ -386,6 +398,27 @@ for _, kind in ipairs({ "comps", "trike", "dein", "para", "ankylo" }) do
     check(wild.sprite == run[2] and P.spriteName == run[1], "braking freezes only the ridden " .. kind)
 end
 
+io.write("Ornithomimus ground cadence\n")
+do
+    startFresh()
+    local run = Data.mounts.comps.run
+    P.blockT = .2
+    step(run.frameTime)
+    check(P.spriteName == run[1] and math.abs(P.animT - run.frameTime * Config.run.treeSlow) < .0001,
+        "a slowed rider holds the planted foot longer")
+    P.blockT = 0
+    P:collectLightning()
+    P:boostSkill(1, Data.mounts.comps.boostMul)
+    step(run.frameTime)
+    local expected = run.frameTime * (Config.run.treeSlow + Config.player.compsCadenceMax - 1)
+    check(P.speed() > Config.run.speed0 * Config.player.compsCadenceMax
+        and P.spriteName == run[2] and math.abs(P.animT - expected) < .0001,
+        "stacking sprint and lightning caps cadence without resetting the stride")
+    step(run.frameTime, { stop = true })
+    check(P.spriteName == run[2] and math.abs(P.animT - expected) < .0001,
+        "braking freezes the current pose even during a sprint")
+end
+
 io.write("arrow flight matches the heading (箭头朝向=玩家偏转方向)\n")
 startFresh()
 step(.05, { shoot = true })
@@ -535,6 +568,84 @@ local hpB = P.hp
 Game.debugSpawnObstacle("rock", P.x, P.y + .3)
 steps(2, .05)
 check(P.hp == hpB, "滞空期间无视一切障碍")
+
+io.write("egg, fruit and lightning sounds\n")
+do
+    startFresh()
+    local play, sounds = host.audio.play, {}
+    host.audio.play = function(name) sounds[#sounds + 1] = name end
+    local juice = Config.juice
+    T.addEgg(P.x, P.y)
+    T.addEgg(P.x + .5, P.y)
+    step(.01, { stop = true })
+    check(P.eggs == 2 and #sounds == 1 and sounds[1] == juice.eggSound,
+        "a cluster awards every egg with a single shell sound")
+    steps(3, .04, { stop = true })
+    T.addEgg(P.x, P.y)
+    step(.01, { stop = true })
+    check(#sounds == 2 and sounds[2] == juice.eggSound, "the next egg on a trail sounds again")
+    T.addFruit("fruit_life", P.x, P.y)
+    T.addFruit("fruit_energy", P.x, P.y)
+    Game.debugSpawnLightning(P.x, P.y)
+    step(.01, { stop = true })
+    host.audio.play = play
+    check(#sounds == 5 and sounds[3] == juice.fruitSound and sounds[4] == juice.fruitSound
+        and sounds[5] == juice.lightningSound and juice.fruitSound ~= juice.eggSound
+        and juice.lightningSound ~= juice.eggSound and juice.lightningSound ~= juice.fruitSound,
+        "both fruits play once and the egg, fruit and lightning cues are distinct")
+end
+
+io.write("distance difficulty and marked obstacle gaps\n")
+do
+    startFresh()
+    local run, spawn = Config.run, Config.spawn
+    P.distance = run.rampStart
+    check(P.cruiseSpeed() == run.speed0, "the opening stretch stays at base speed")
+    P.distance = (run.rampStart + run.rampEnd) / 2
+    check(P.cruiseSpeed() > run.speed0 and P.cruiseSpeed() < run.speed0 * run.rampMax,
+        "cruise speed increases gradually")
+    P.distance = run.rampEnd * 5
+    check(P.cruiseSpeed() == run.speed0 * run.rampMax, "long runs plateau at the cruise cap")
+    P:boostSkill(1, Data.mounts.comps.boostMul)
+    P:collectLightning()
+    check(P.speed() == run.speedLimit, "sprint plus lightning respects the absolute speed limit")
+    startFresh()
+    check(P.difficulty() == 0 and P.speed() == run.speed0, "retry resets difficulty and temporary boosts")
+    local sleep, fruit, spring, gate = spawn.sleepChance, spawn.fruitChance, spawn.crossingChance, spawn.lateGateChance
+    spawn.sleepChance, spawn.fruitChance, spawn.crossingChance, spawn.lateGateChance = 0, 0, 0, 1
+    local y = spawn.ahead - 1
+    T.nextObstacle = y
+    step(.01, { stop = true })
+    local firstGap = T.nextObstacle - y
+    check(firstGap >= spawn.obstacleGapMin and firstGap <= spawn.obstacleGapMax,
+        "the first row uses opening spacing")
+    local clear, tighter = true, true
+    for i = 1, 12 do
+        startFresh()
+        P.distance, T.nextObstacle = run.rampEnd, y
+        step(.01, { stop = true })
+        local gap = T.nextObstacle - y
+        tighter = tighter and gap < firstGap and gap >= spawn.lateGapMin and gap <= spawn.lateGapMax
+        local eggs, x = 0, nil
+        for _, it in ipairs(T.items) do
+            if it.guide then
+                eggs = eggs + 1
+                x = x or it.x
+                clear = clear and it.x == x
+            end
+        end
+        clear = clear and eggs == 3
+        if x then
+            P.x, P.y = x, y - 4
+            T.nextObstacle = 1e9
+            steps(19, .05)
+            clear = clear and P.eggs == 3 and P.hp == run.hpStart and P.y > y + 4
+        end
+    end
+    spawn.sleepChance, spawn.fruitChance, spawn.crossingChance, spawn.lateGateChance = sleep, fruit, spring, gate
+    check(tighter, "late rows are closer but keep a minimum reaction gap")
+    check(clear, "a rider can follow all three guide eggs through the mirrored gates at full cruise")
+end
 
 io.write("lightning pickups stack with Ornithomimus sprint\n")
 do
@@ -713,7 +824,7 @@ M.current.uses = 0
 step(.05)
 T.addFruit("fruit_energy", P.x, P.y + 1); step(.05)
 check(M.current.uses == M.info().usesMax, "能量果实 resets the skill charges")
-check(host._debug.texts().hud_uses == "1", "energy fruit restores the number on the portrait")
+check(host._debug.texts().hud_uses == "1", "energy fruit restores the number on the skill badge")
 startFresh()
 local eggsBefore = P.eggs
 T.addEgg(P.x, P.y + .2); step(.05)
@@ -809,7 +920,7 @@ io.write("skills (1.2.7)\n")
 step(.05, { skill = true })
 check(P.chargeT > 0, "triceratops skill: charge")
 check(M.current.uses == 0, "the charge consumed the only use")
-check(host._debug.texts().hud_uses == "0", "the portrait badge shows the spent charge")
+check(host._debug.texts().hud_uses == "0", "the skill badge shows the spent charge")
 step(.05, { skill = true })
 check(M.current.uses == 0, "no phantom charges")
 
@@ -932,6 +1043,105 @@ local eggAfterSwap = T.addEgg(P.x, P.y)
 step(.05, { stop = true })
 check(P.flyT > 0 and not eggAfterSwap.dead, "queued takeoff starts before ground pickups")
 
+io.write("Mounted parasaur steering poses\n")
+do
+    startFresh()
+    M.reset(P, "para")
+    local entities = host._debug.entities()
+    local function rotation(id) return entities[id].rot[3] end
+    local dt = Config.player.paraTurnTime / 8
+    local run = Data.mounts.para.run
+    local x = P.x
+    step(dt, { right = true })
+    check(P.heading == 1 and P.x > x and math.abs((P.x - x) / P.distance -
+        math.sin(math.rad(Config.heading.angleDeg[1]))) < .0001,
+        "turning affects the route immediately even as the neck starts to lead")
+    local last = 0
+    for i, stage in ipairs({ "reach", "bank", "follow", "settle" }) do
+        if i > 1 then steps(2, dt) end
+        local angle = -rotation(P.id)
+        check(angle > last and angle < Config.heading.angleDeg[1] and
+            P.spriteName == "mount_para_turn_right_" .. stage .. run[P.frame + 1]:match("run(.*)"),
+            "the " .. stage .. " pose keeps the current footfall and advances the body angle")
+        check(rotation(P.riderId) == -angle, "the rider follows the " .. stage .. " pose")
+        last = angle
+    end
+    step(dt)
+    check(rotation(P.id) == -20 and P.spriteName == run[P.frame + 1] and P.frame == 2,
+        "the stride continues without a reset when the turn finishes")
+    step(.05, { right = true })
+    local mid = -rotation(P.id)
+    step(.015, { up = true })
+    check(mid > 20 and mid < 48 and P.heading == 0 and -rotation(P.id) < mid and
+        -rotation(P.id) > 20 and P.spriteName:match("turn_left"),
+        "centering during the second step turns back from the current visible angle")
+    steps(5, .05)
+    local frame = P.frame
+    step(.02, { left = true, stop = true })
+    step(.02, { right = true, stop = true })
+    steps(4, .05, { stop = true })
+    check(P.frame == frame and P.spriteName == run[frame + 1] and rotation(P.id) == 0,
+        "cancelling a quick tap while braking does not move the feet or leave a bend")
+    step(.03, { left = true })
+    Game.debugSpawnMount("trike", P.x, P.y + 2)
+    step(.01, { mount = true })
+    check(M.current.key == "trike" and P.turn == nil and P.visualAngle == nil
+        and #M.chicks == 0, "swapping mounts clears the parasaur turn and formation")
+    step(.01, { left = true })
+    check(rotation(P.id) == 48 and P.spriteName:match("^mount_trike_run"),
+        "other mounts still turn immediately")
+end
+
+io.write("Independent parasaur followers\n")
+do
+    local function distance(e, x, y)
+        return math.sqrt((e.x - x)^2 + (e.y - y)^2)
+    end
+    for _, dt in ipairs({ 1/60, .05 }) do
+        startFresh()
+        M.reset(P, "para")
+        local entities = host._debug.entities()
+        local left, right = entities[M.chicks[1]], entities[M.chicks[2]]
+        local lx, ly, rx, ry = left.x, left.y, right.x, right.y
+        step(dt, { right = true })
+        steps(math.floor(.15 / dt) - 1, dt)
+        check(distance(left, lx, ly) > P.distance and distance(right, rx, ry) < P.distance,
+            "the outer chick runs farther while the inner chick shortens its stride")
+        check(left.rot[3] > right.rot[3] and right.rot[3] > entities[P.id].rot[3],
+            "the siblings take separate arcs and follow the parent's turn")
+        step(dt, { right = true })
+        steps(math.floor(.8 / dt), dt)
+        P.forceTurn()
+        local clear, bounded = true, true
+        for i = 1, math.floor(.8 / dt) do
+            lx, ly, rx, ry = left.x, left.y, right.x, right.y
+            local d = P.distance
+            step(dt)
+            local limit = (P.distance - d) * (1 + Config.mount.chickSpeedRange) + 1e-6
+            bounded = bounded and distance(left, lx, ly) <= limit and distance(right, rx, ry) <= limit
+            clear = clear and left.x < right.x and distance(left, P.x, P.y) > 1
+                and distance(right, P.x, P.y) > 1
+        end
+        check(clear and bounded, "a forced reversal keeps both chicks clear without snapping across the parent")
+        step(dt, { up = true })
+        steps(math.floor(2 / dt), dt)
+        local side = Config.mount.chickSide * Config.dinoScale
+        local y = P.y - Config.mount.chickBehind * Config.dinoScale
+        check(distance(left, P.x - side, y) < .05 and distance(right, P.x + side, y) < .05,
+            "both chicks settle back into their own lanes after straightening")
+        P:boostSkill(2, Config.run.speedLimit / Config.run.speed0 / P.mountMul)
+        steps(2, dt, { right = true })
+        steps(math.floor(.6 / dt), dt)
+        P.forceTurn()
+        local minGap = math.huge
+        for i = 1, math.floor(.45 / dt) do
+            step(dt)
+            minGap = math.min(minGap, distance(left, P.x, P.y), distance(right, P.x, P.y))
+        end
+        check(minGap > 1, "the speed cap still leaves room to steer around both chicks")
+    end
+end
+
 io.write("parasaur chicks as shield (1.2.7)\n")
 startFresh()
 local sleepingPara = Game.debugSpawnMount("para", P.x, P.y + 2.2)
@@ -951,16 +1161,12 @@ do
     check(sleepingParaScale * 142 > groundedScale * 194 and artEntities[P.id].scale[1] == sleepingParaScale,
         "the sleeping and mounted adults are longer than an Ornithomimus or Deinonychus")
     step(Config.player.animRate * 1.1, { right = true })
-    local angle = Config.heading.angleDeg[P.heading] * math.pi / 180
-    local behind = (chick.x - P.x) * math.sin(angle) + (chick.y - P.y) * math.cos(angle)
     check(chick.sprite ~= previous, "a following chick alternates its running frames as it moves")
-    local sibling = artEntities[M.chicks[2]]
-    check(chick.rot[3] == -Config.heading.angleDeg[P.heading] and chick.rot[3] == sibling.rot[3] and
-        math.abs(behind + Config.mount.chickBehind * Config.dinoScale) < .001 and chick.y ~= sibling.y,
-        "both chicks turn with the adult and keep their offsets in its rotated formation")
+    local x, y, angle = chick.x, chick.y, chick.rot[3]
     previous = chick.sprite
-    step(.05, { stop = true })
-    check(chick.sprite == previous, "chicks stop stepping while the adult is stopped")
+    step(.05, { stop = true, up = true })
+    check(chick.sprite == previous and chick.x == x and chick.y == y and chick.rot[3] == angle,
+        "braking and steering in place do not drag the chicks around the parent")
 end
 local hpP = P.hp
 P.invulnT = 0; P.stunned = false
@@ -969,6 +1175,13 @@ check(M.current.uses == 1, "a hit costs a chick, not a heart")
 check(host._debug.texts().hud_uses == "1" and host._debug.texts().hud_hint:find("SHIELD"),
     "the parasaur badge shows remaining chicks and hints at the passive shield")
 check(P.hp == hpP, "the rider keeps their hearts")
+do
+    local survivor = M.chicks[1]
+    M.onFruit("fruit_energy")
+    step(.01, { stop = true })
+    check(#M.chicks == 2 and M.chicks[1] == survivor and
+        artEntities[M.chicks[2]].x > P.x, "recharging the shield restores the missing chick on its own side")
+end
 
 io.write("wild parasaur family moves and the chicks charge\n")
 do
@@ -1822,11 +2035,11 @@ W.update(.05, P)
 check(host.terrain.count() == patches and next(W.cells) ~= nil,
     "updating at the same position after a clear restores terrain and vegetation")
 
-io.write("skill portrait feedback\n")
+io.write("skill badge feedback\n")
 do
     local icons, visible = host._debug.icons(), host._debug.visible()
     local function showing(key)
-        return not icons.hud_expression and visible.hud_skill_glow and icons.hud_mount == "Hud/" .. key
+        return not icons.hud_expression and visible.hud_skill_glow and icons.hud_mount == "Hud/emblem_" .. key
     end
     local function resting()
         return not visible.hud_skill_glow
@@ -1835,9 +2048,9 @@ do
         startFresh()
         Game.debugSpawnMount(key, P.x, P.y + 2.5)
         step(.05, { stop = true, mount = true })
-        check(resting(), key .. " swap protection alone does not light the portrait")
+        check(resting(), key .. " swap protection alone does not light the skill badge")
         step(.05, { stop = true, skill = true })
-        check(showing(key), key .. " skill glows behind the normal portrait")
+        check(showing(key), key .. " skill glows behind the action badge")
         Game.pause()
         check(resting(), key .. " hides the skill glow on pause")
         Game.resume()
@@ -1853,7 +2066,7 @@ do
     P.invulnT = 0
     Game.debugSpawnObstacle("rock", P.x + .6, P.y)
     step(.05, { stop = true })
-    check(showing("para") and M.current.uses == 1, "a chick taking the hit lights the shield portrait")
+    check(showing("para") and M.current.uses == 1, "a chick taking the hit lights the family guard badge")
     step(.05, { up = true })
     steps(28, .05)
     check(resting(), "the shield glow ends with protection")
@@ -1862,12 +2075,12 @@ do
     step(.05, { mount = true, stop = true })
     Game.debugSpawnObstacle("spring", P.x, P.y)
     step(.05, { stop = true })
-    check(P.airborneT > 0 and resting(), "spring grass cannot activate a jump skill portrait")
+    check(P.airborneT > 0 and resting(), "spring grass cannot activate a jump skill badge")
     startFresh()
     step(.05, { skill = true })
     Game.debugSpawnMount("trike", P.x, P.y + 2)
     step(.05, { mount = true, stop = true })
-    check(resting() and icons.hud_mount == "Hud/trike", "the old skill glow does not transfer on a swap")
+    check(resting() and icons.hud_mount == "Hud/emblem_trike", "the old skill glow does not transfer on a swap")
     step(.05, { skill = true })
     step(.05, { restart = true })
     check(resting(), "restart clears the skill effect")
@@ -1897,15 +2110,15 @@ do
         startFresh()
         Game.debugSpawnMount(key, P.x, P.y + 2)
         step(.05, { mount = true })
-        check(icons.hud_mount == "Hud/" .. key and texts.hud_uses == tostring(mount.uses)
-            and texts.hud_mounts == "1", key .. " swap updates the portrait, ability count and total mounts")
+        check(icons.hud_mount == "Hud/emblem_" .. key and texts.hud_uses == tostring(mount.uses)
+            and texts.hud_mounts == "1", key .. " swap updates the skill badge, ability count and total mounts")
     end
     Game.pause()
     check(not visible.hud_mount and not visible.hud_hint_bg and not visible.hud_heart_1, "pause hides HUD art")
     Game.resume()
-    check(visible.hud_mount and not visible.hud_prompt_bg, "resume restores the portrait without a stale prompt")
+    check(visible.hud_mount and not visible.hud_prompt_bg, "resume restores the skill badge without a stale prompt")
     startFresh()
-    check(icons.hud_mount == "Hud/comps" and icons.hud_quiver == "Hud/white_arrows_3"
+    check(icons.hud_mount == "Hud/emblem_comps" and icons.hud_quiver == "Hud/white_arrows_3"
         and texts.hud_mounts == "0", "restart restores the default HUD")
 end
 

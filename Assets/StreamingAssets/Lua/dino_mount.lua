@@ -40,7 +40,7 @@ local function applyMount(key, P)
                 M.current.uses = M.current.uses - 1
                 M.current.skillActive = true
                 fx.event("impact", P.x, P.y, .8)
-                fx.sound("crash", .5)
+                fx.sound(Config.juice.hurtSound, .5)
                 return true
             end
             return false
@@ -67,7 +67,6 @@ end
 function M.onFruit(kind)
     if kind == "fruit_energy" then
         M.current.uses = info().uses
-        fx.sound("boost", .6)
     end
 end
 
@@ -121,41 +120,81 @@ local function passives(P)
 end
 
 -- ------------------------------------------------------------------ chicks
-function M.syncChicks(P, force)
+local followers = {}
+
+-- A chick runs toward its own lane. Along-track error controls speed,
+-- cross-track error steers it. Never rotate its position around the parent.
+local function follow(P, state, x, y, angle, sin, cos, dt, frameTime)
+    local travel = P.distance - state.distance
+    state.distance = P.distance
+    if travel <= 0 then return end
+    local cfg = Config.mount
+    local base = Config.run.speed0
+    -- Integrate long frames in short steps, moving the target along with us.
+    local count = math.ceil(travel / (base / 60))
+    local ds = travel / count
+    -- Blend time and distance at sprint speed. A cap on animation frames
+    -- must not prevent a chick from steering clear during a boosted reversal.
+    local tick = math.min(ds / base, (ds / base + dt / count) * .5)
+    local turn = cfg.chickTurnRate * U.rad * tick
+    local steer = U.expSmooth(1 / cfg.chickSteerTime, tick)
+    local accel = cfg.chickSpeedRange * ds / (base * cfg.chickResponse)
+    local length = 0
+    for j = count, 1, -1 do
+        local dx, dy = x - state.x, y - state.y
+        local ahead = dx * sin + dy * cos - ds * j
+        local across = dx * cos - dy * sin
+        local speed = 1 + U.clamp(ahead / cfg.chickLookAhead, -cfg.chickSpeedRange, cfg.chickSpeedRange)
+        local errorAngle = angle + math.atan(across / cfg.chickLookAhead) - state.angle
+        -- The inside chick takes short steps on a tight reversal instead of
+        -- carrying its old momentum into the parent's path.
+        local stride = ahead < 0 and math.max(cfg.chickPivotStep, math.cos(errorAngle)) or 1
+        state.speed = U.approach(state.speed, speed, accel)
+        state.angle = state.angle + U.clamp(errorAngle * steer, -turn, turn)
+        local step = ds * state.speed * stride
+        state.x = state.x + math.sin(state.angle) * step
+        state.y = state.y + math.cos(state.angle) * step
+        length = length + step
+    end
+    state.phase = state.phase + math.min(length / base, dt * cfg.chickCadenceMax) / frameTime
+end
+
+function M.syncChicks(P, force, dt)
     local d = info()
     local want = (d.passive == "shield") and M.current.uses or 0
-    if force then
-        for i = #M.chicks, 1, -1 do
-            if Host.entity.exists(M.chicks[i]) then Host.entity.kill(M.chicks[i]) end
-            table.remove(M.chicks, i)
-        end
-    end
-    local poses = Data.enemies.para.babies.run
-    while #M.chicks < want do
-        local chick = Host.entity.new(poses[1], 0, -100, 0)
-        local scale = Config.dinoScale * Config.para.babyScale
-        Host.entity.setScale(chick, scale, scale, 1)
-        M.chicks[#M.chicks + 1] = chick
-    end
-    while #M.chicks > want do
+    while #M.chicks > (force and 0 or want) do
         local c = table.remove(M.chicks)
+        table.remove(followers)
         if Host.entity.exists(c) then Host.entity.kill(c) end
     end
-    if #M.chicks == 0 then return end
-    local heading = Config.heading.angleDeg[P.heading]
-    local angle = heading * U.rad
+    if want == 0 then return end
+    local poses = Data.enemies.para.babies.run
+    local angle = Config.heading.angleDeg[P.heading] * U.rad
     local sin, cos = math.sin(angle), math.cos(angle)
-    local stride = math.floor(P.distance / (Config.run.speed0 * poses.frameTime))
+    -- Spread the lanes on diagonals so a forced left/right reversal
+    -- doesn't send the parent through the chick on the inside.
+    local lane = angle * Config.mount.chickLaneAngle
+    local spacing = Config.mount.chickSide * Config.dinoScale
     local behind = Config.mount.chickBehind * Config.dinoScale
-    for i, chick in ipairs(M.chicks) do
+    for i = 1, want do
         local side = (i % 2 == 1) and -1 or 1
-        local across = side * Config.mount.chickSide * Config.dinoScale
-        local x = P.x + across * cos - behind * sin
-        local y = P.y - across * sin - behind * cos
-        Host.entity.setPos(chick, x, y, .1)
-        Host.entity.setRot(chick, 0, 0, -heading)
-        local phase = stride + (i - 1) * (#poses / 2)
-        Host.entity.setSprite(chick, poses[1 + phase % #poses])
+        local across = side * spacing
+        local x = P.x + across * (1 + Config.mount.chickLaneWidth * sin * sin) - behind * math.sin(lane)
+        local y = P.y - across * math.sin(lane) - behind * math.cos(lane)
+        local chick, state = M.chicks[i], followers[i]
+        if not chick then
+            chick = Host.entity.new(poses[1], x, y, .1)
+            local scale = Config.dinoScale * Config.para.babyScale
+            Host.entity.setScale(chick, scale, scale, 1)
+            state = { x = x, y = y, angle = angle, speed = 1, distance = P.distance,
+                phase = (i - 1) * #poses / 2 }
+            M.chicks[i], followers[i] = chick, state
+        else
+            follow(P, state, x, y, angle, sin, cos, dt, poses.frameTime)
+        end
+        Host.entity.setPos(chick, state.x, state.y, .1)
+        Host.entity.setRot(chick, 0, 0, -state.angle * U.deg)
+        Host.entity.setSprite(chick, poses[1 + math.floor(state.phase) % #poses])
     end
 end
 
@@ -249,7 +288,7 @@ function M.update(dt, P, T, takeMount, skill)
 
     passives(P)
     if M.current.skillActive and not skillRunning(P) then M.current.skillActive = false end
-    M.syncChicks(P, false)
+    M.syncChicks(P, false, dt)
 
     -- cull abandoned dinosaurs once they are far behind
     local i = 1

@@ -32,9 +32,10 @@ C.heading = {
 -- 1.2.2 run / life: auto-forward cruise, invuln after a hit.
 C.run = {
     speed0     = 6.0,   -- base cruise speed (units/s)
-    rampDist   = 320,   -- +rampStep every N metres ...
-    rampStep   = .09,   -- ... until rampMax
-    rampMax    = 1.55,
+    rampStart  = 60,    -- leave the opening pickups and first swap at base speed
+    rampEnd    = 900,   -- distance where cruise and obstacle density plateau
+    rampMax    = 1.50,
+    speedLimit = 24,    -- hard limit even when combining sprint, lightning and launch
     hpStart    = 3,
     hpMax      = 5,
     invuln     = .9,    -- minimum invulnerability after losing a heart
@@ -88,7 +89,10 @@ C.para = {
 }
 
 -- Distance between adult chases and speed relative to normal cruise.
-C.trex = { firstAt = 85, gapMin = 105, gapMax = 145, speedMin = .86, speedMax = 1.36, visualScale = 1.90 }
+C.trex = {
+    firstAt = 165, gapMin = 105, gapMax = 180, gapRange = 35,
+    speedMin = .86, speedMax = 1.36, visualScale = 1.90,
+}
 
 -- 拉屎翼龙：覆盖整个可视战场，但按行列错峰落下，不瞬间铺满。
 C.ptero = {
@@ -196,19 +200,23 @@ C.juice = {
     hurtStop = .1,      -- smaller freeze for losing one heart
     hurtShake = .22,
     eggShake = .05,
-    eggSound = "coin",
-    hurtSound = "crash",
-    shootSound = "tick",
-    mountSound = "gate",
-    skillSound = "boost",
+    eggSound = "egg",
+    eggSoundGap = .065, -- one shell pop for simultaneous pickups
+    fruitSound = "fruit",
+    lightningSound = "lightning",
+    hurtSound = "impact",
+    shootSound = "bow",
+    mountSound = "mount",
+    skillSound = "roar",
 }
 
 -- spawn director
--- 密度全面上调约 1~2 倍（行距缩短 + 每行数量/概率提高）
 C.spawn = {
     safeStart = 16,
-    obstacleGapMin = 12,   -- 除小树林外所有生成频率减半
-    obstacleGapMax = 20,
+    obstacleGapMin = 14, obstacleGapMax = 21,
+    lateGapMin = 10, lateGapMax = 14,
+    lateGateChance = .65, -- replace some scattered rows with a marked gap
+    landingGap = 16,     -- distance from a spring to the next obstacle row
     eggGapMin = 8,
     eggGapMax = 16,
     ahead = 30,            -- how far ahead rows are placed (~5 s of travel)
@@ -227,15 +235,15 @@ C.spawn = {
     grassShelterScale = 1.9,
     grassWarning = .38,
     grassRunX = 3.5, grassRunY = 1.2,
-    crossingChance = .38,
+    crossingChance = .25,
     crossingStart = 24,
     crossingHalfWidth = 9.8,
     crossingNear = 2.4,
     crossingFar = 5,
     mountGapLimit = 60,    -- After this many forward units, reserve the next clear row for a mount.
-    sleepChance = .34,     -- 换乘点（同上：随障碍行减半）
+    sleepChance = .34,     -- per opening row, scaled with spacing to preserve swaps per metre
     lightningChance = .18, -- chance per obstacle slot to place a lightning pickup
-    enemyChance = .225,    -- per obstacle row, chance of also spawning an enemy event
+    enemyChance = .10, lateEnemyChance = .29, -- separate from obstacle rows
     brakeEventGap = { 7, 12 },  -- 刹车停住时，干扰龙仍会隔这段时间来找你
 }
 
@@ -269,6 +277,15 @@ C.mount = {
     paraAdultScale = 1.55,
     chickSide = 1.10,
     chickBehind = .75,
+    chickLaneAngle = .63,    -- keep the outside chick behind on diagonals
+    chickLaneWidth = .48,    -- extra clearance on steep turns, scaled by sin²
+    chickLookAhead = 1.8,    -- steering distance in world units
+    chickTurnRate = 300,     -- maximum degrees per second at base speed
+    chickSteerTime = .135,
+    chickPivotStep = .20,    -- fraction of a step while turning across the path
+    chickSpeedRange = .42,   -- inside / outside speed change relative to parent
+    chickResponse = .10,     -- seconds to reach the full speed adjustment
+    chickCadenceMax = 1.45,
     range = 5.5,        -- 1113 反馈：判断距离再放大，且有绳索实体特效提示
 }
 
@@ -279,12 +296,15 @@ C.dinoScale = 1.5
 C.player = {
     radius = .55,
     animRate = .11,
-    compsFrameTime = .035, -- quick biped stride
+    compsFrameTime = .05, -- 0.40 s per stride at base speed
+    compsCadenceMax = 1.4, -- keep each pose readable during a sprint
     deinFrameTime = .04,
     trikeFrameTime = .05, -- eight poses per full stride
     trexFrameTime = .04,
     trexChaseFrameTime = .055,
     paraFrameTime = .05,
+    paraTurnTime = .12,       -- 20 degree step, visual only
+    paraTurnMax = .18,        -- cap for centering or a forced reversal
     chickFrameTime = .035,
     ankyloFrameTime = .06,
     pterFrameTime = .055,

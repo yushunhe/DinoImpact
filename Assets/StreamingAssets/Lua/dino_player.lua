@@ -56,9 +56,12 @@ local P = {
 }
 
 -- ------------------------------------------------------------------ speed
+function P.difficulty()
+    return U.clamp((P.distance - R.rampStart) / (R.rampEnd - R.rampStart), 0, 1)
+end
+
 local function cruise()
-    local ramp = 1 + R.rampStep * (P.distance / R.rampDist)
-    return R.speed0 * math.min(R.rampMax, ramp)
+    return R.speed0 * (1 + (R.rampMax - 1) * P.difficulty())
 end
 
 local function currentSpeed()
@@ -73,11 +76,52 @@ local function currentSpeed()
     if P.chargeT > 0 then mul = mul * Config.skills.chargeSpeedMul end
     if P.pushT > 0 then mul = mul * E.jumpPush end
     if P.blockT > 0 then mul = mul * R.treeSlow end
-    return cruise() * mul
+    return math.min(R.speedLimit, cruise() * mul)
 end
 
 local function headingAngle()
     return H.angleDeg[P.heading] or 0
+end
+
+-- Steering, arrows and collisions still use the discrete heading. Only
+-- the mounted parasaur and its rider share this eased angle.
+local function resetTurn()
+    P.turn = nil
+    P.visualAngle = P.spriteSet.turns and headingAngle() or nil
+end
+
+local function turnPose(dt, frames)
+    local target = headingAngle()
+    if not P.spriteSet.turns or (not P.turn and P.visualAngle == target) then
+        return target, frames
+    end
+    if not P.turn or P.turn.target ~= target then
+        local delta = target - P.visualAngle
+        if math.abs(delta) < .01 then
+            resetTurn()
+            return target, frames
+        end
+        -- Retarget from the visible pose even when the next tap arrives
+        -- halfway through a turn. Larger angles get a little more time.
+        P.turn = {
+            from = P.visualAngle, target = target, delta = delta, t = 0,
+            duration = math.min(Config.player.paraTurnMax,
+                Config.player.paraTurnTime * math.sqrt(math.abs(delta) / H.angleDeg[1])),
+        }
+    end
+    local turn = P.turn
+    turn.t = turn.t + dt / turn.duration
+    if turn.t >= 1 - 1e-6 then
+        resetTurn()
+        return target, frames
+    end
+    local t = turn.t
+    P.visualAngle = turn.from + turn.delta * t * t * (3 - 2 * t)
+    local poses = P.spriteSet.turns[turn.delta > 0 and 1 or -1]
+    local stage = 1 + math.floor(t * #poses)
+    -- Cancelling a tap after only a few degrees should not whip the neck.
+    if math.abs(turn.delta) < H.angleDeg[1] * .5 then return P.visualAngle, frames end
+    return P.visualAngle, poses[stage]
 end
 
 local function groundScale()
@@ -182,7 +226,7 @@ function P.syncVisual()
         Host.entity.setPos(P.id, P.x, P.y, 0)
         Host.entity.setOrder(P.id, mountOrder(P.y))
     end
-    syncRider(P.y, -headingAngle(), 1, true)
+    syncRider(P.y, -(P.visualAngle or headingAngle()), 1, true)
     cameraSnap()
 end
 
@@ -212,6 +256,7 @@ end
 function P.reset()
     P.x, P.y = 0, 0
     P.heading = 0
+    resetTurn()
     P.distance, P.eggs = 0, 0
     P.hp = R.hpStart
     P.alive = true
@@ -244,6 +289,7 @@ function P.setMountSprites(set)
     P.chargeT = 0
     clearChargeImpact()
     P.spriteSet = set
+    resetTurn()
     P.tailWhip = nil
     P.frame, P.animT, P.shootPoseT = 0, 0, 0
     setSprite(set.idle)
@@ -454,7 +500,10 @@ function P.update(dt)
     local frames = P.spriteSet.run
     if speed > .1 and P.flyT <= 0 then
         local rate = frames.frameTime or Config.player.animRate
-        P.animT = P.animT + dt
+        -- Match the planted foot to ground travel. Preserve fractional strides
+        -- across speed changes and let boosts lengthen the stride at the cap.
+        local cadence = frames.cadenceMax and math.min(speed / R.speed0, frames.cadenceMax) or 1
+        P.animT = P.animT + dt * cadence
         local advance = math.floor(P.animT / rate)
         P.animT = P.animT % rate
         P.frame = (P.frame + advance) % #frames
@@ -473,12 +522,13 @@ function P.update(dt)
     end
 
     -- visual state: tilt to the heading, jump arc, invuln blink
-    local tilt = -headingAngle()
+    local visualAngle, poses = turnPose(dt, frames)
+    local tilt = -visualAngle
     local flying = P.flyT > 0
     local air = math.max(P.airborneT, P.flyT)
     local airScale = 1
     local lift = air > 0 and 1 or 0
-    local pose = frames[1 + P.frame % #frames]
+    local pose = poses[1 + P.frame % #poses]
     if air > 0 then
         if flying then
             if P.spriteSet.fly then pose, lift = flightPose() end

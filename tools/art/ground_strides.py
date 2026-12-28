@@ -12,7 +12,7 @@ RUST = ('#260e10', '#5e1c13', '#8f2c18', '#b8401d', '#d76427', '#ec8837')
 GOLD = ('#230e0c', '#682e12', '#ac541b', '#de8c27', '#fabb3b', '#ffdf6c')
 PLUM = ('#200e21', '#3e153f', '#5a1e56', '#812977', '#a54a9d', '#ca66b4')
 PINK = ('#380e25', '#7c153d', '#a01a4b', '#d62860', '#f24a77', '#ff8da4')
-OCHRE = ('#201302', '#463004', '#674b08', '#92700e', '#b59522', '#d4b449')
+OCHRE = ('#22130b', '#462617', '#683e21', '#905a2a', '#b98340', '#daa457')
 
 
 def trim_flank(body, edge, sides=(1, -1)):
@@ -209,14 +209,14 @@ def para_feet(sources, chick):
     drawings = (sources / 'para-hind-feet.txt').read_text().strip().split('\n\n')
     if chick:
         palette = '380e25 660f2e 9b1644 cf2359 ef4270 ff839c'
-        places = ((4, 72), (3, 71), (3, 68), (4, 65),
-                  (8, 63), (6, 67), (5, 70), (5, 72))
+        places = ((7, 70), (6, 69), (5, 66), (5, 63),
+                  (7, 61), (7, 64), (7, 67), (7, 69))
         nails = '.###.\n#tTt#\n#uou#\n#o+o#'
         drawings = drawings[8:]
     else:
         palette = '200e21 300f33 4b1749 6c2268 93398b c065bb'
-        places = ((2, 118), (1, 117), (1, 112), (3, 106),
-                  (9, 103), (6, 110), (5, 115), (3, 118))
+        places = ((6, 114), (5, 112), (4, 107), (5, 102),
+                  (8, 99), (8, 103), (7, 108), (6, 112))
         nails = '..###..\n##tTt##\n#ttutt#\n#uooou#\n#xo+ox#'
         drawings = drawings[:8]
     colors = dict(zip('#Xxo+hutT', palette.split() + ['583844', 'af7755', 'efc17f']))
@@ -224,35 +224,83 @@ def para_feet(sources, chick):
     return pixel_tile(nails, colors), hind
 
 
-def para_side(size, phase, chick, hand, feet):
+def para_side(size, phase, chick, hand, feet, inside=0):
     leg = Image.new('RGBA', size)
-    leg.alpha_composite(*feet[phase])
+    foot, (x, y) = feet[phase]
+    # Shorten the inside step and push off with the outside leg. The
+    # opposite feet are half a stride apart even while changing direction.
+    reach = round(inside * 3 * cos(phase * pi / 4))
+    leg.alpha_composite(foot, (x, y - reach))
     draw = ImageDraw.Draw(leg)
     if chick:
         color = PINK
         shoulder = (14, 45, 3)
-        elbow = ((10, 10, 9, 10, 11, 11, 10, 10)[phase], 44, 3)
-        hands = ((10, 37), (10, 38), (9, 40), (9, 42),
-                 (11, 44), (12, 43), (11, 40), (11, 38))
-        knee = (7, (61, 59, 58, 57, 56, 57, 59, 61)[phase], 3)
+        elbows = ((11, 46), (11, 47), (10, 48), (10, 49),
+                  (11, 50), (12, 49), (12, 48), (12, 47))
+        hands = ((12, 42), (11, 43), (10, 45), (10, 48),
+                 (11, 50), (12, 49), (13, 46), (13, 43))
+        knee = (7, (63, 62, 60, 58, 57, 58, 60, 62)[phase], 3)
         hip = (9, 69, 3)
     else:
         color = PLUM
         shoulder = (16, 68, 5)
-        elbow = ((10, 10, 9, 10, 11, 12, 11, 10)[phase], 66, 4)
-        hands = ((11, 52), (10, 54), (9, 57), (9, 61),
-                 (10, 64), (12, 62), (13, 58), (12, 54))
-        knee = (9, (93, 91, 89, 87, 85, 86, 89, 92)[phase], 5)
+        elbows = ((12, 69), (11, 70), (10, 72), (10, 75),
+                  (11, 77), (12, 76), (13, 73), (13, 70))
+        hands = ((13, 60), (12, 62), (10, 66), (9, 71),
+                 (10, 75), (12, 74), (14, 69), (14, 63))
+        knee = (10, (99, 97, 93, 89, 87, 89, 93, 97)[phase], 5)
         hip = (10, 110, 4)
     # Only the outside of the knee is visible alongside the hip. Keep the
     # rest of the thigh under the flank so it doesn't run straight to the foot.
     limb(draw, [knee, (knee[0] - 1, (knee[1] + hip[1]) // 2, knee[2]), hip], color)
+    # Reach under the chest opposite the hind foot. The elbow travels
+    # back with the load, then folds in against the ribs on recovery.
+    elbow = (*elbows[phase], 3 if chick else 4)
     hx, hy = hands[phase]
+    hy += reach
     wrist = (hx, hy, 2 if chick else 3)
-    forearm = (elbow[0] - 1, (hy + elbow[1]) // 2, elbow[2])
+    forearm = ((hx + elbow[0]) // 2, (hy + elbow[1]) // 2, elbow[2])
     limb(draw, [shoulder, elbow, forearm, wrist], color)
     leg.alpha_composite(hand, (hx - hand.width // 2, hy - 4))
     return leg
+
+
+def para_turn(torso, neck, tail):
+    """Steer the neck ahead of the saddle and let the tail trail the pelvis."""
+    # At the 40% Unity pivot (row 128) the spine stays fixed. The skull
+    # rotates as a unit, with the change of angle spread down the neck.
+    # The tail points outside the turn relative to the rearward axis.
+    stations = ((0, 14 * neck, -.20 * neck), (44, 5.2 * neck, -.20 * neck),
+                (64, 2 * neck, -.10 * neck), (86, 0, 0), (128, 0, 0),
+                (153, 1 * tail, .08 * tail), (182, 6 * tail, .24 * tail),
+                (213, 16 * tail, .40 * tail))
+    pad = 8
+    width = torso.width + 2 * pad
+    mesh = []
+    for (top, a, slope), (bottom, b, end_slope) in zip(stations, stations[1:]):
+        def point(x, y, offset, tangent):
+            u = x - pad - offset
+            return u, y + (u - torso.width / 2) * tangent
+        quad = (point(0, top, a, slope) + point(0, bottom, b, end_slope)
+                + point(width, bottom, b, end_slope) + point(width, top, a, slope))
+        mesh.append(((0, top, width, bottom), quad))
+    pose = torso.transform((width, torso.height), Image.Transform.MESH, mesh, Image.Resampling.BILINEAR)
+    pose.putalpha(pose.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
+    return pose
+
+
+def export_para_turns(torso, phase, suffix, hand, feet, output):
+    for direction, side in (('left', -1), ('right', 1)):
+        for stage, neck, tail in (('reach', .5, .15), ('bank', 1, .65),
+                                  ('follow', .4, 1), ('settle', 0, .5)):
+            body = para_turn(torso, side * neck, side * tail)
+            legs = []
+            for sign, step in ((-1, phase), (1, (phase + 4) % 8)):
+                leg = para_side(torso.size, step, False, hand, feet, sign * side * neck)
+                layer = Image.new('RGBA', body.size)
+                layer.alpha_composite(leg, ((body.width - leg.width) // 2, 0))
+                legs.append(layer)
+            save_pose(body, *legs, output / f'mount_para_turn_{direction}_{stage}{suffix}.png')
 
 
 def export_para(sources, output):
@@ -274,10 +322,14 @@ def export_para(sources, output):
             hips = [(98, -3), (119, -4), (133, 0)]
             tail = [(145, 1, -1), (163, 4, -3), (187, 8, 0), (213, 15, 5)]
         for phase, suffix in enumerate(PHASES):
-            torso = move_body(body, phase, shoulders, hips, tail, (1, 0, 1, 2)[phase % 4])
+            # Keep the long tail balanced behind the hips at running speed.
+            torso = move_body(body, phase, shoulders, hips, tail, (1, 0, 0, 1)[phase % 4],
+                              weight=.58 if chick else .66)
             name = 'mount_para_run' + suffix
             if chick:
                 name = 'enemy_para_baby' if phase == 0 else 'enemy_para_baby_run' + suffix
+            else:
+                export_para_turns(torso, phase, suffix, hand, feet, output)
             save_pose(torso, para_side(body.size, phase, chick, hand, feet),
                       para_side(body.size, (phase + 4) % 8, chick, hand, feet), output / (name + '.png'))
 
@@ -309,10 +361,6 @@ def ankylo_side(size, phase):
 
 
 def export_ankylo(body, output):
-    # Restore the armour behind the two extended feet from the other flank.
-    reverse = body.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-    for box in ((0, 25, 17, 43), (47, 70, 65, 93)):
-        body.paste(reverse.crop(box), box)
     for phase, suffix in enumerate(PHASES):
         torso = move_body(body, phase, [(0, 0), (21, 0), (36, 2), (51, 0)],
                           [(64, -1), (79, -2), (93, 0)],
