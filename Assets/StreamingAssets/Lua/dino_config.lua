@@ -141,7 +141,7 @@ C.camera = {
 -- 白天必须保持中性（tint=1, lift=0），让默认画面与改动前一致。
 -- 色值为占位，待基线截图后调整。
 C.light = {
-    enabled = true,       -- false: 强制中性（白天参数），用于 A/B 对比
+    enabled = false,      -- 默认用贴图原色，开启后恢复日照、光晕和暗角
     zone = "day",         -- 启动时段
     transition = 2.0,     -- 时段切换的过渡秒数（0 = 瞬切）
     -- 局部光源（第 2 步）。maxLights 必须与 Surf/Sprite 里的数组长度一致（8）。

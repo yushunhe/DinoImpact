@@ -192,7 +192,7 @@ function Game.onAction(a)
 end
 
 function Game.update(dt)
-    Light.tick(dt, Game.state == "playing" and lightSources() or nil)
+    Light.tick(dt, Config.light.enabled and Game.state == "playing" and lightSources() or nil)
     fx.update(dt)
     UI.update(dt)
 

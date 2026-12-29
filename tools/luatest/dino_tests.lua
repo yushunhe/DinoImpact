@@ -2328,6 +2328,13 @@ end
 
 startFresh()
 step(.05)
+local unlit = host._debug.light()
+check(not Lc.enabled and unlit.sun == 0 and unlit.vignette == 0 and host._debug.lights().n == 0
+    and sameRGB(unlit.tint, { 1, 1, 1 }) and sameRGB(unlit.lift, { 0, 0, 0 }),
+    "runs default to the original sprite colours without sunlight, local lights or vignette")
+-- Exercise the optional lighting system independently of the default art direction.
+Lc.enabled = true
+step(.05)
 local dayNow = host._debug.light()
 check(dayNow.sun == Lc.timeZones.day.sun and dayNow.castLength == Lc.castLength
     and dayNow.dx == Lc.sunDir[1] and dayNow.dy == Lc.sunDir[2], "sun and cast shadows share the day direction")
@@ -2469,8 +2476,6 @@ check(math.abs(lightsNow.haloAlpha - Lc.halo.alpha) < 1e-9 and math.abs(lightsNo
 Lc.enabled = false
 step(.05)
 check(host._debug.light().vignette == 0, "light.enabled=false turns the vignette off")
-Lc.enabled = true
-step(.05)
 
 local hasContactShadow = false
 for _, entity in pairs(host._debug.entities()) do
