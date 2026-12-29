@@ -1049,7 +1049,7 @@ do
     M.reset(P, "para")
     local entities = host._debug.entities()
     local function rotation(id) return entities[id].rot[3] end
-    local dt = Config.player.paraTurnTime / 8
+    local dt = Config.player.turnTime / 8
     local run = Data.mounts.para.run
     local x = P.x
     step(dt, { right = true })
@@ -1085,11 +1085,59 @@ do
     step(.03, { left = true })
     Game.debugSpawnMount("trike", P.x, P.y + 2)
     step(.01, { mount = true })
-    check(M.current.key == "trike" and P.turn == nil and P.visualAngle == nil
-        and #M.chicks == 0, "swapping mounts clears the parasaur turn and formation")
+    local swapAngle = rotation(P.id)
+    check(M.current.key == "trike" and P.turn == nil and swapAngle > 0 and swapAngle < 20
+        and #M.chicks == 0, "swapping clears the parasaur bend while preserving the saddle angle")
     step(.01, { left = true })
-    check(rotation(P.id) == 48 and P.spriteName:match("^mount_trike_run"),
-        "other mounts still turn immediately")
+    check(rotation(P.id) > swapAngle and rotation(P.id) < 48 and P.spriteName:match("^mount_trike_run"),
+        "the new mount continues steering from the visible angle")
+end
+
+io.write("Mounted neck lead, tail follow and aerial turns\n")
+for _, key in ipairs({ "comps", "trike", "ankylo", "trex", "dein", "pter" }) do
+    startFresh()
+    M.reset(P, key)
+    local entities = host._debug.entities()
+    local body, rider = entities[P.id], entities[P.riderId]
+    local set = Data.mounts[key]
+    local dt = Config.player.turnTime / 3
+    step(dt, { right = true })
+    check(P.heading == 1 and P.x > 0 and body.rot[3] < 0 and body.rot[3] > -20 and
+        body.rot[3] == rider.rot[3] and body.lean[1] > .99 * set.bend.neck,
+        key .. " leads into an immediate route change with its neck")
+    step(dt)
+    check(body.lean[2] > .99 * set.bend.tail and P.spriteName == set.run[P.frame + 1],
+        key .. " swings the tail after the neck without restarting its feet")
+    step(dt)
+    check(body.rot[3] == -20 and body.lean[1] == 0 and body.lean[2] == 0 and
+        P.frame == math.floor(3 * dt / set.run.frameTime), key .. " settles on the ongoing footfall")
+    local frame = P.frame
+    step(.045, { right = true, stop = true })
+    local angle, neck = body.rot[3], body.lean[1]
+    step(.005, { up = true, stop = true })
+    check(body.rot[3] > angle and body.rot[3] < -20 and body.lean[1] > 0 and body.lean[1] < neck,
+        key .. " releases the previous bend smoothly on a reversal")
+    steps(5, .04, { stop = true })
+    check(body.rot[3] == 0 and P.frame == frame and body.lean[2] == 0,
+        key .. " centers while braking with feet planted")
+    if set.jump then
+        P:airborne(set.jumpDur, false)
+        step(dt, { left = true, stop = true })
+        check(P.spriteName == set.jump[1] and body.lean[1] < 0 and body.y > P.y and
+            body.y < P.y + Config.player.jumpLift and rider.rot[3] == body.rot[3],
+            key .. " banks while lifting off gradually")
+        P.airborneT = dt + .001
+        step(dt, { stop = true })
+        check(P.spriteName == set.jump[#set.jump] and body.y - P.y < .01,
+            key .. " approaches the ground on the final landing pose")
+    elseif set.fly then
+        P:fly(set.flyDur)
+        steps(4, .04, { stop = true })
+        step(dt, { left = true, stop = true })
+        check(body.lean[3] < 0 and P.spriteName == set.fly[1], "banking keeps the wingbeat in phase")
+        steps(2, dt, { stop = true })
+        check(body.lean[3] == 0 and P.spriteName == set.fly[2], "both wings level after the turn")
+    end
 end
 
 io.write("Independent parasaur followers\n")
@@ -1700,31 +1748,41 @@ local arrows0 = P.arrows
 local uses0 = M.current.uses
 steps(65, .05, { stop = true })
 check(not P.tailWhip and #dd.shots == 0, "a nearby enemy does not fire the player's feathers")
+local body = host._debug.entities()[P.id]
 step(.05, { shoot = true, stop = true })
+check(#dd.shots == 0 and P.arrows == arrows0 and P.tailWhip.curl > 1 and body.rot[3] < 0,
+    "J starts a visible counter-turn and gathers the tail before spending ammunition")
+steps(2, .05, { stop = true })
+check(#dd.shots == 0 and P.tailWhip.curl > 0 and P.tailWhip.curl < 1 and
+    body.rot[3] > 0 and body.rot[3] < 90, "the hips swing ahead of the unfurling tip")
+step(.05, { stop = true })
 check(#dd.shots == 3 and dd.shots[1].sprite == "feather_hostile" and
     dd.shots[2].sprite == "feather_hostile" and dd.shots[3].sprite == "feather_hostile",
-    "J immediately fires three shots with the wild Deinonychus feather sprite")
+    "the extended tail fires a single three-feather fan")
 check(dd.shots[1].vx < 0 and dd.shots[2].vx == 0 and dd.shots[3].vx > 0,
     "the fan spreads around the heading")
 check(P.arrows == arrows0 - 1 and M.current.uses == uses0, "the fan spends one arrow charge")
 check(P.spriteName == "mount_dein_fire1" and P.riderSprite == Config.sprites.riderShoot[arrows0 - 1],
     "the tail extends on release while the rider stays seated")
 local feather = dd.shots[2]
-local body = host._debug.entities()[P.id]
 local bodyScale = Config.mount.groundScale * Config.dinoScale
+local travelTime = .20 - Config.feather.riderWindup
 check(math.abs(body.rot[3] - 90) < .001 and
     math.abs(feather.x - P.x + Config.feather.tailUp * bodyScale) < .001 and
-    math.abs(feather.y - feather.vy * .05 - P.y - Config.feather.tailRight * bodyScale) < .001,
-    "the centre feather starts at the painted tail tip and flies along its axis")
+    math.abs(feather.y - feather.vy * travelTime - P.y - Config.feather.tailRight * bodyScale) < .001,
+    "even at 20 fps the feather travels from the tip only after extension")
 steps(6, .05, { stop = true })
 check(target.hp == 0, "the player's feathers hit shootable enemies")
 check(P.spriteName:match("^mount_dein_run"), "the dinosaur resumes its stride after the tail whip")
 local sleeping = Game.debugSpawnMount("trike", P.x, P.y + 1.55)
 step(.05, { shoot = true, stop = true })
+steps(3, .05, { stop = true })
 check(sleeping.target.hp == 1, "manual feathers can hit a sleeping mount inside the tail's reach")
 local shotsBefore = #dd.shots
 step(.05, { shoot = true, stop = true })
-check(P.arrows == 0 and #dd.shots > shotsBefore, "another shot can fire during tail recovery")
+check(P.nextFan and P.arrows == 1 and #dd.shots == shotsBefore, "a recovery tap buffers one follow-up")
+steps(8, .05, { stop = true })
+check(P.arrows == 0 and #dd.shots > shotsBefore, "the follow-up fires after its own windup")
 local lastWhip = P.tailWhip
 step(.05, { shoot = true, stop = true })
 check(P.arrows == 0 and P.tailWhip == lastWhip, "an empty quiver does not restart the tail whip")
@@ -1736,6 +1794,63 @@ check(P.airborneT > 0 and P.spriteName:match("^mount_dein_jump"),
 P.airborneT = .01
 step(.05, { stop = true })
 check(P.spriteName:match("^mount_dein_run"), "landing restores the running pose")
+
+do
+    startFresh()
+    M.reset(P, "dein")
+    P.heading = -2
+    steps(5, .04, { stop = true })
+    P:airborne(Data.mounts.dein.jumpDur, false)
+    step(.02, { shoot = true, stop = true })
+    steps(8, .02, { stop = true })
+    local body = host._debug.entities()[P.id]
+    local angle = body.rot[3]
+    check(angle == 138 and body.lean[2] == 0 and #D.shots == 3,
+        "airborne release uses the painted tail tip at the firing heading")
+    P.forceTurn()
+    local sawUncurl = false
+    for i = 1, 13 do
+        step(.02, { stop = true })
+        check(body.rot[3] <= angle and angle - body.rot[3] < 40 and
+            body.rot[3] == host._debug.entities()[P.riderId].rot[3],
+            "a reversal during tail recovery unwinds continuously at step " .. i)
+        if P.tailWhip and P.tailWhip.curl > 1 then
+            sawUncurl = true
+        end
+        angle = body.rot[3]
+    end
+    check(sawUncurl and not P.tailWhip and angle == -48 and body.lean[2] == 0 and
+        P.spriteName == Data.mounts.dein.jump[6], "the tail settles back into the current leap phase")
+end
+
+do
+    startFresh()
+    M.reset(P, "dein")
+    local play, releases = host.audio.play, 0
+    host.audio.play = function(name)
+        if name == Config.juice.shootSound then releases = releases + 1 end
+    end
+    step(.02, { shoot = true, stop = true })
+    local first = P.tailWhip
+    step(.02, { shoot = true, right = true, stop = true })
+    step(.02, { shoot = true, up = true, stop = true })
+    check(P.tailWhip == first and P.nextFan == math.rad(20) and P.arrows == 3 and releases == 0,
+        "rapid taps retain the first swing and one follow-up aimed at its tap heading")
+    steps(6, .02, { stop = true })
+    check(#D.shots == 3 and D.shots[2].vx == 0 and P.arrows == 2 and releases == 1,
+        "steering preserves the first fan's aim and the sound plays on release")
+    steps(21, .02, { stop = true })
+    check(#D.shots == 6 and D.shots[5].vx > 0 and P.arrows == 1,
+        "the buffered swing fires once in its own direction")
+    steps(13, .02, { stop = true })
+    step(.02, { shoot = true, stop = true })
+    Game.debugSpawnMount("trike", P.x, P.y + 2)
+    step(.02, { mount = true, stop = true })
+    steps(5, .05, { stop = true })
+    host.audio.play = play
+    check(M.current.key == "trike" and not P.tailWhip and not P.nextFan and P.arrows == 1 and releases == 2,
+        "swapping during windup cancels the unspent shot")
+end
 
 startFresh()
 dd = Game.debugGetDinos()
@@ -1797,6 +1912,8 @@ steps(20, .05, { stop = true })
 check(P.y == y0, "按住 S：前进冻结")
 local dd4 = Game.debugGetDinos()
 check(#dd4.enemies == 0, "刹车期间前方生成器不出龙（位置不动）")
+-- Exercise a visible visitor here. A grass ambush only spawns its attacker later.
+math.randomseed(42)
 T.brakeT = .01
 step(.05, { stop = true })
 check(#dd4.enemies >= 1, "刹车也会上门：干扰龙事件照常出现")

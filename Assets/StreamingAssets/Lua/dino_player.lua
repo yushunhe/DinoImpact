@@ -83,16 +83,16 @@ local function headingAngle()
     return H.angleDeg[P.heading] or 0
 end
 
--- Steering, arrows and collisions still use the discrete heading. Only
--- the mounted parasaur and its rider share this eased angle.
+-- Travel and aim use the discrete heading. The saddle follows the visible body.
 local function resetTurn()
     P.turn = nil
-    P.visualAngle = P.spriteSet.turns and headingAngle() or nil
+    P.visualAngle = headingAngle()
+    P.neck, P.tail = 0, 0
 end
 
 local function turnPose(dt, frames)
     local target = headingAngle()
-    if not P.spriteSet.turns or (not P.turn and P.visualAngle == target) then
+    if not P.turn and P.visualAngle == target then
         return target, frames
     end
     if not P.turn or P.turn.target ~= target then
@@ -105,8 +105,9 @@ local function turnPose(dt, frames)
         -- halfway through a turn. Larger angles get a little more time.
         P.turn = {
             from = P.visualAngle, target = target, delta = delta, t = 0,
-            duration = math.min(Config.player.paraTurnMax,
-                Config.player.paraTurnTime * math.sqrt(math.abs(delta) / H.angleDeg[1])),
+            neck = P.neck, tail = P.tail,
+            duration = math.min(Config.player.turnMax,
+                Config.player.turnTime * math.sqrt(math.abs(delta) / H.angleDeg[1])),
         }
     end
     local turn = P.turn
@@ -117,11 +118,22 @@ local function turnPose(dt, frames)
     end
     local t = turn.t
     P.visualAngle = turn.from + turn.delta * t * t * (3 - 2 * t)
-    local poses = P.spriteSet.turns[turn.delta > 0 and 1 or -1]
-    local stage = 1 + math.floor(t * #poses)
+    if P.spriteSet.bend then
+        -- Two overlapping arcs: the neck leads the saddle, the tail catches
+        -- up after it. Blend out any previous bend on a mid-turn reversal.
+        local strength = U.clamp(turn.delta / H.angleDeg[1], -1, 1)
+        local arc = 6.75 * t * (1 - t) * strength
+        local blend = U.clamp01(t * 3)
+        P.neck = U.lerp(turn.neck, arc * (1 - t), blend)
+        P.tail = U.lerp(turn.tail, arc * t, blend)
+        return P.visualAngle, frames
+    end
     -- Cancelling a tap after only a few degrees should not whip the neck.
-    if math.abs(turn.delta) < H.angleDeg[1] * .5 then return P.visualAngle, frames end
-    return P.visualAngle, poses[stage]
+    if not P.spriteSet.turns or math.abs(turn.delta) < H.angleDeg[1] * .5 then
+        return P.visualAngle, frames
+    end
+    local poses = P.spriteSet.turns[turn.delta > 0 and 1 or -1]
+    return P.visualAngle, poses[1 + math.floor(t * #poses)]
 end
 
 local function groundScale()
@@ -190,15 +202,17 @@ local function clearChargeImpact()
     if P.chargeId then Host.entity.kill(P.chargeId); P.chargeId = nil end
 end
 
-local function syncChargeImpact(mountY, tilt, scale)
+local function syncChargeImpact(mountY, tilt, scale, neck)
     local head = P.spriteSet.chargeHead
     if P.chargeT <= 0 or not head then
         clearChargeImpact()
         return
     end
     local a = -tilt * U.rad
-    local x = P.x + math.sin(a) * head * scale
-    local y = mountY + math.cos(a) * head * scale
+    -- The nose is 60% of a sprite height ahead of the pivot.
+    local offset = neck * head * scale / .6
+    local x = P.x + math.sin(a) * head * scale + math.cos(a) * offset
+    local y = mountY + math.cos(a) * head * scale - math.sin(a) * offset
     if not P.chargeId then P.chargeId = Host.entity.new("charge_impact", x, y, -.4) end
     local pulse = 1 + math.sin(Host.time() * 24) * .07
     Host.entity.setPos(P.chargeId, x, y, -.4)
@@ -226,7 +240,7 @@ function P.syncVisual()
         Host.entity.setPos(P.id, P.x, P.y, 0)
         Host.entity.setOrder(P.id, mountOrder(P.y))
     end
-    syncRider(P.y, -(P.visualAngle or headingAngle()), 1, true)
+    syncRider(P.y, -P.visualAngle, 1, true)
     cameraSnap()
 end
 
@@ -289,15 +303,18 @@ function P.setMountSprites(set)
     P.chargeT = 0
     clearChargeImpact()
     P.spriteSet = set
-    resetTurn()
-    P.tailWhip = nil
+    -- Keep the current saddle angle through a swap, discard the old body bend.
+    P.turn, P.neck, P.tail = nil, 0, 0
+    P.tailWhip, P.nextFan = nil, nil
     P.frame, P.animT, P.shootPoseT = 0, 0, 0
     setSprite(set.idle)
     if P.id then
         local scale = groundScale()
         Host.entity.setScale(P.id, scale, scale, 1)
+        Host.entity.setRot(P.id, 0, 0, -P.visualAngle)
+        Host.entity.setLean(P.id, 0, 0, 0)
     end
-    if P.riderId then setRiderSprite() end
+    syncRider(P.y, -P.visualAngle, 1, true)
 end
 
 -- A pressed: one step left. D pressed: one step right. W: snap to 中.
@@ -414,19 +431,48 @@ function P:collectLightning()
 end
 
 -- ------------------------------------------------------------------ archery
-function P:shoot()
-    if P.stunned or not P.alive then return false end
-    if P.arrows < 1 then return false end
+local function releaseArrow()
     P.arrows = P.arrows - 1
     P.shootPoseT = Config.rider.shootPoseTime
     if P.arrows == A.max - 1 then P.arrowT = A.regen end
+    fxSound(Config.juice.shootSound, .5)
+end
+
+function P:shoot()
+    if P.stunned or not P.alive or P.arrows < 1 then return false end
     local a = headingAngle() * U.rad
     if P.spriteSet.featherShot then
-        Dino.startTailWhip(P, a, -headingAngle(), Config.feather.windup)
+        if P.tailWhip then
+            -- Reserve one follow-up without restarting the swing or spending
+            -- ammunition for a shot cancelled by a mount swap.
+            if P.nextFan or (not P.tailWhip.released and P.arrows < 2) then return false end
+            P.nextFan = a
+        else
+            Dino.startTailWhip(P, a, -P.visualAngle)
+        end
     else
+        releaseArrow()
         Dino.spawnArrow(P.x, P.y + .4, math.sin(a), math.cos(a))
     end
     return true
+end
+
+local function mountedWhip(dt, mountY, scale, tilt, pose)
+    local whip = P.tailWhip
+    if not whip then return tilt, pose, 0 end
+
+    local released = whip.released
+    local angle, frame = Dino.stepTailWhip(P, dt, P.x, mountY, scale, tilt, false)
+    if whip.released and not released then releaseArrow() end
+    if not frame and P.nextFan then
+        -- Join consecutive swings at the trailing pose without flashing a
+        -- single running frame between them.
+        Dino.startTailWhip(P, P.nextFan, angle)
+        P.nextFan = nil
+        return angle, P.spriteSet.fire[2], P.tailWhip.curl
+    end
+    if frame then return angle, P.spriteSet.fire[frame], whip.curl end
+    return angle, pose, 0
 end
 
 function P:collectEgg()
@@ -444,7 +490,8 @@ local function flightPose()
     local elapsed = P.flyMax - P.flyT
     local edge = math.max(0, math.min(elapsed, P.flyT)) / fly.frameTime
     if edge < #unfold then
-        return unfold[1 + math.floor(edge)], edge / #unfold
+        local t = edge / #unfold
+        return unfold[1 + math.floor(edge)], t * t * (3 - 2 * t)
     end
     local beat = math.floor(elapsed / fly.frameTime) - #unfold
     return fly[1 + beat % #fly], 1
@@ -458,9 +505,10 @@ function P.update(dt)
     P.braking = I.stop() and true or false
 
     -- steer / shoot edges
+    if P.stunned then P.tailWhip, P.nextFan = nil, nil end
     steerEdge()
     P.shootPoseT = math.max(0, P.shootPoseT - dt)
-    if I.shoot() and P:shoot() then fxSound(Config.juice.shootSound, .5) end
+    if I.shoot() then P:shoot() end
 
     -- timers
     local dec = function(t) return math.max(0, t - dt) end
@@ -535,7 +583,8 @@ function P.update(dt)
             airScale = 1 + (Config.mount.flightScale - 1) * lift
         else
             local prog = U.clamp01(1 - P.airborneT / math.max(.001, P.airMax))
-            airScale = 1 + .45 * math.sin(math.pi * prog)
+            lift = math.sin(math.pi * prog)
+            airScale = 1 + Config.player.jumpScale * lift
             -- Play takeoff through landing once, even when braking in the air.
             local jump = P.spriteSet.jump
             if jump then
@@ -543,11 +592,17 @@ function P.update(dt)
             end
         end
     end
-    local mountY = P.y + .5 * lift
+    local mountY = P.y + Config.player.jumpLift * lift
     local scale = groundScale() * airScale
-    local fireFrame
-    tilt, fireFrame = Dino.stepTailWhip(P, dt, P.x, mountY, scale, tilt, false)
-    setSprite(fireFrame and P.spriteSet.fire[fireFrame] or pose)
+    local curl
+    tilt, pose, curl = mountedWhip(dt, mountY, scale, tilt, pose)
+    setSprite(pose)
+    local bend = P.spriteSet.bend
+    local neck, tail, wing = 0, 0, 0
+    if bend and not P.tailWhip then
+        neck, tail = P.neck * bend.neck, P.tail * bend.tail
+        if flying and bend.wing then wing = P.neck * bend.wing * lift end
+    end
     -- Only a grounded stun flashes, and the mount and rider flash together.
     local blink = P.invulnT > 0 and P.stunned and air <= 0
     local visible = not blink or math.floor(Host.time() / R.blinkRate) % 2 == 0
@@ -556,10 +611,11 @@ function P.update(dt)
         Host.entity.setOrder(P.id, mountOrder(mountY))
         Host.entity.setRot(P.id, 0, 0, tilt)
         Host.entity.setScale(P.id, scale, scale, 1)
+        if bend then Host.entity.setLean(P.id, neck, tail, wing, curl) end
         Host.entity.setVisible(P.id, visible)
     end
     syncRider(mountY, tilt, airScale, visible)
-    syncChargeImpact(mountY, tilt, scale)
+    syncChargeImpact(mountY, tilt, scale, neck)
 
     cameraFollow(dt)
 end

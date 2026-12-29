@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.U2D;
 
 namespace DinoImpact
 {
@@ -22,12 +25,61 @@ namespace DinoImpact
             return sprite;
         }
 
+        // Give the turn shader cross sections along the spine. Keep a centre
+        // vertex in each row so one wing can fold without moving the other.
+        static Sprite ArticulatedSprite(Sprite raw, int columns = 2)
+        {
+            const int rows = 20;
+            Rect rect = raw.rect;
+            var sprite = Sprite.Create(raw.texture, rect, raw.pivot / rect.size,
+                raw.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+            sprite.name = raw.name;
+            int stride = columns + 1;
+            int count = (rows + 1) * stride;
+            var vertices = new NativeArray<Vector3>(count, Allocator.Temp);
+            var uv = new NativeArray<Vector2>(count, Allocator.Temp);
+            var triangles = new NativeArray<ushort>(rows * columns * 6, Allocator.Temp);
+            Vector2 pivot = raw.pivot;
+            float ppu = raw.pixelsPerUnit;
+            int index = 0;
+            for (int row = 0; row <= rows; row++)
+            {
+                for (int column = 0; column <= columns; column++)
+                {
+                    int i = row * stride + column;
+                    uv[i] = new Vector2((float)column / columns, (float)row / rows);
+                    vertices[i] = (uv[i] * rect.size - pivot) / ppu;
+                    if (row == rows || column == columns) continue;
+                    triangles[index++] = (ushort)i;
+                    triangles[index++] = (ushort)(i + stride);
+                    triangles[index++] = (ushort)(i + 1);
+                    triangles[index++] = (ushort)(i + 1);
+                    triangles[index++] = (ushort)(i + stride);
+                    triangles[index++] = (ushort)(i + stride + 1);
+                }
+            }
+            sprite.SetVertexCount(count);
+            sprite.SetVertexAttribute(VertexAttribute.Position, vertices);
+            sprite.SetVertexAttribute(VertexAttribute.TexCoord0, uv);
+            sprite.SetIndices(triangles);
+            vertices.Dispose();
+            uv.Dispose();
+            triangles.Dispose();
+            return sprite;
+        }
+
         /// <summary>
         /// Replacement art may be imported with any pivot. Re-wrap it with the
         /// pivot the game expects so dropped-in sprites line up correctly.
         /// </summary>
         static Sprite Repivot(Sprite raw, string name)
         {
+            // The extended feather tail runs horizontally from column 23 of 40.
+            if (name == "mount_dein_fire1") return ArticulatedSprite(raw, 40);
+            if (name.StartsWith("mount_") && !name.StartsWith("mount_para_") &&
+                (name.Contains("_run") || name.Contains("_jump") || name.Contains("_fly")))
+                return ArticulatedSprite(raw);
+
             // The artist's overhead poses pivot under the body, ahead of the tail.
             if (name == "rider" || name.StartsWith("rider_") ||
                 name.StartsWith("mount_comps_") || name.StartsWith("mount_trike_") ||

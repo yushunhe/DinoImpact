@@ -42,6 +42,8 @@ namespace DinoImpact
 
         readonly Dictionary<Sprite, Mesh> _shadowMeshes = new Dictionary<Sprite, Mesh>();
         readonly MaterialPropertyBlock _shadowProperties = new MaterialPropertyBlock();
+        readonly MaterialPropertyBlock _bendProperties = new MaterialPropertyBlock();
+        Material _bendMaterial;
         Material _shadowMaterial;
         Material _uprightMaterial;
         Vector2 _castVector;
@@ -104,6 +106,8 @@ namespace DinoImpact
             DinoLighting.Init();
             _uprightMaterial = DinoLighting.NewSpriteMaterial("Sunlit sprites");
             _uprightMaterial.EnableKeyword("DINO_UPRIGHT");
+            _bendMaterial = DinoLighting.NewSpriteMaterial("Turning mount");
+            _bendMaterial.EnableKeyword("DINO_BEND");
             _shadowMaterial = DinoLighting.NewSpriteMaterial("Canopy shade");
             _shadowMaterial.EnableKeyword("DINO_CAST_SHADOW");
             // Start neutral until the first Lua lighting tick.
@@ -319,11 +323,16 @@ namespace DinoImpact
                 if (e?.sprite != null) e.sprite.sortingOrder = IntArg(a, 1, 0);
                 return DynValue.Nil;
             }));
+            entity.Set("setLean", Fn((s, a) =>
+            {
+                var e = Get(IntArg(a, 0));
+                if (e?.sprite != null) SetLean(e.sprite, FArg(a, 1), FArg(a, 2), FArg(a, 3), FArg(a, 4));
+                return DynValue.Nil;
+            }));
             // harmless compatibility methods for older scripting snippets
             entity.Set("setGlow", Fn((s, a) => DynValue.Nil));
             entity.Set("setFloat", Fn((s, a) => DynValue.Nil));
             entity.Set("setSpin", Fn((s, a) => DynValue.Nil));
-            entity.Set("setLean", Fn((s, a) => DynValue.Nil));
             entity.Set("setAnim", Fn((s, a) => DynValue.Nil));
             entity.Set("setTrail", Fn((s, a) => DynValue.Nil));
 
@@ -663,6 +672,30 @@ namespace DinoImpact
             return id;
         }
 
+        void SetLean(SpriteRenderer renderer, float neck, float tail, float wing, float curl)
+        {
+            if (neck == 0 && tail == 0 && wing == 0 && curl == 0)
+            {
+                if (renderer.sharedMaterial == _bendMaterial)
+                {
+                    renderer.SetPropertyBlock(null);
+                    renderer.sharedMaterial = _uprightMaterial;
+                }
+                return;
+            }
+
+            // Sprite batching can bake the transform into the vertices. Supply
+            // the lateral axis explicitly, measured in world units per height.
+            Sprite sprite = renderer.sprite;
+            Rect rect = sprite.rect;
+            Vector3 right = renderer.transform.TransformVector(Vector3.right * (rect.height / sprite.pixelsPerUnit));
+            _bendProperties.SetTexture("_MainTex", sprite.texture);
+            _bendProperties.SetVector("_DinoBend", new Vector4(right.x, right.y, neck, tail));
+            _bendProperties.SetVector("_DinoPose", new Vector4(rect.width / rect.height, wing, curl, 0));
+            renderer.sharedMaterial = _bendMaterial;
+            renderer.SetPropertyBlock(_bendProperties);
+        }
+
         void ProjectCanopy(Sprite sprite, Mesh mesh)
         {
             // Bottom edge stays at the roots. Only the top edge moves along the ground.
@@ -858,6 +891,7 @@ namespace DinoImpact
             _shadowMeshes.Clear();
             UnityEngine.Object.Destroy(_shadowMaterial);
             UnityEngine.Object.Destroy(_uprightMaterial);
+            UnityEngine.Object.Destroy(_bendMaterial);
         }
     }
 }

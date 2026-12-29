@@ -375,7 +375,7 @@ function Dino.spawnArrow(x, y, sx, sy)
     })
 end
 
-local function spawnFeatherFan(x, y, heading, hostile, actorX, actorY)
+local function spawnFeatherFan(x, y, heading, hostile, actorX, actorY, firstStep)
     local f = Config.feather
     local shots = hostile and Dino.their or Dino.shots
     local spread = (hostile and f.enemySpreadDeg or f.spreadDeg) * U.rad
@@ -387,18 +387,39 @@ local function spawnFeatherFan(x, y, heading, hostile, actorX, actorY)
             sprite = "feather_hostile",
             vx = math.sin(angle) * speed, vy = math.cos(angle) * speed,
             rotZ = -angle * U.deg, life = f.enemyLife,
+            firstStep = firstStep,
             -- The centre feather can hit a nearby enemy crossed by the tail.
             fromX = i == 0 and actorX or nil, fromY = i == 0 and actorY or nil,
         })
     end
 end
 
-function Dino.startTailWhip(actor, heading, restRot, elapsed)
-    actor.tailWhip = { time = elapsed or 0, heading = heading, restRot = restRot }
+function Dino.startTailWhip(actor, heading, restRot)
+    actor.tailWhip = { time = 0, heading = heading, restRot = restRot, curl = 2 }
+end
+
+local function ease(t)
+    return t * t * (3 - 2 * t)
 end
 
 local function turnTowards(from, to, t)
-    return from + ((to - from + 180) % 360 - 180) * t * t * (3 - 2 * t)
+    return from + ((to - from + 180) % 360 - 180) * ease(t)
+end
+
+-- The painted extended tail bends continuously from trailing (2), through
+-- a tight coil (1), to the exact release drawing (0).
+local function drawTail(whip, releaseRot, t)
+    local f = Config.feather
+    local drawn = whip.restRot - f.counterTurn
+    if t < f.coilAt then
+        local pull = ease(t / f.coilAt)
+        whip.curl = 2 - pull
+        return U.lerp(whip.restRot, drawn, pull), 2
+    end
+    local sweep = (t - f.coilAt) / (1 - f.coilAt)
+    -- Let the hips lead so the tip catches up just as the feathers leave.
+    whip.curl = 1 - ease(sweep * sweep)
+    return U.lerp(drawn, releaseRot, ease(sweep)), 2
 end
 
 function Dino.stepTailWhip(actor, dt, x, y, scale, restRot, hostile)
@@ -407,20 +428,32 @@ function Dino.stepTailWhip(actor, dt, x, y, scale, restRot, hostile)
     local f = Config.feather
     whip.time = whip.time + dt
     local releaseRot = 90 - whip.heading * U.deg
-    if whip.time < f.windup then
-        return turnTowards(whip.restRot, releaseRot, whip.time / f.windup), 1
+    local windup = hostile and f.windup or f.riderWindup
+    if whip.time < windup - 1e-6 then
+        if not hostile then return drawTail(whip, releaseRot, whip.time / windup) end
+        return turnTowards(whip.restRot, releaseRot, whip.time / windup), 1
     end
     if not whip.released then
         local angle = releaseRot * U.rad
         local dx = f.tailRight * math.cos(angle) - f.tailUp * math.sin(angle)
         local dy = f.tailRight * math.sin(angle) + f.tailUp * math.cos(angle)
+        -- The projectile update runs later in this same tick. Only move the
+        -- player's fan for the part of the tick after the tip straightens.
+        local firstStep = not hostile and math.max(0, whip.time - windup) or nil
         spawnFeatherFan(x + dx * scale, y + dy * scale, whip.heading, hostile,
-            not hostile and x or nil, not hostile and y or nil)
-        whip.released = true
+            not hostile and x or nil, not hostile and y or nil, firstStep)
+        whip.released, whip.curl = true, 0
     end
-    local recovery = (whip.time - f.windup - f.hold) / f.recovery
-    if recovery <= 0 then return releaseRot, 2 end
-    if recovery < 1 then return turnTowards(releaseRot, restRot, recovery), 1 end
+    local hold = hostile and f.hold or f.riderHold
+    local recovery = (whip.time - windup - hold) / (hostile and f.recovery or f.riderRecovery)
+    if recovery <= 1e-6 then return releaseRot, 2 end
+    if recovery < 1 - 1e-6 then
+        if hostile then return turnTowards(releaseRot, restRot, recovery), 1 end
+        -- A forced reversal can take the moving saddle past the 180 degree
+        -- boundary. Always unwind in the same direction, even across that seam.
+        whip.curl = 2 * ease(recovery)
+        return U.lerp(releaseRot, restRot, ease(recovery)), 2
+    end
     actor.tailWhip = nil
     return restRot
 end
@@ -477,10 +510,11 @@ function Dino.update(dt, P, T)
     while i <= #Dino.shots do
         local s = Dino.shots[i]
         local fromX, fromY = s.fromX or s.x, s.fromY or s.y
-        s.fromX, s.fromY = nil, nil
-        s.t = s.t + dt
-        s.x = s.x + s.vx * dt
-        s.y = s.y + s.vy * dt
+        local travelTime = s.firstStep or dt
+        s.fromX, s.fromY, s.firstStep = nil, nil, nil
+        s.t = s.t + travelTime
+        s.x = s.x + s.vx * travelTime
+        s.y = s.y + s.vy * travelTime
         moveEnt(s)
         -- 射程无限（用户定）：没有飞行时限，飞出世界存在范围才消失
         local dead = math.abs(s.x - P.x) > Config.world.cullX

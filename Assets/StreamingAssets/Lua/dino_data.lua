@@ -194,6 +194,8 @@ D.mounts = {
         summary = "Run at %sx speed for %s seconds.\nAim for an open lane before\nyou hit the gas.",
         riderSeat = .54, artistPose = true,
         active = "boost",  passive = nil,
+        -- Peak lateral travel as fractions of sprite height, relative to the saddle.
+        bend = { neck = .085, tail = .075 },
         run = compsRun,
         idle = "mount_comps_run0", sleep = "mount_comps_sleep",
         boostMul = 2.2, boostDur = 2.5,     -- 1113：持续加长（配特效见 player）
@@ -205,6 +207,7 @@ D.mounts = {
         riderSeat = .30, artistPose = true,
         active = "charge", passive = nil,
         chargeHead = 1.55,
+        bend = { neck = .048, tail = .055 },
         run = trikeRun,
         idle = "mount_trike_run0", sleep = "mount_trike_sleep",
         chargeDur = 3.5,                    -- 1113：持续加长
@@ -216,6 +219,7 @@ D.mounts = {
         riderSeat = .59, artistPose = true,
         active = "charge", passive = nil,
         chargeHead = 1.38,
+        bend = { neck = .036, tail = .095 },
         run = ankyloRun,
         idle = "mount_ankylo_run0", sleep = "mount_ankylo_sleep",
         chargeDur = 3.5,                    -- 1113：持续加长
@@ -226,6 +230,7 @@ D.mounts = {
         summary = "Leap over danger for %s seconds.\nYour hatchling also eats nearby\nprey automatically.",
         riderSeat = .27, artistPose = true,
         active = "jump", passive = "devour",
+        bend = { neck = .06, tail = .085 },
         run = trexRun, jump = eightPoses("mount_trex_jump"),
         idle = "mount_trex_run0", sleep = "mount_trex_sleep",
         jumpDur = .7, devourR = 1.7,
@@ -236,6 +241,7 @@ D.mounts = {
         summary = "Leap over danger for %s seconds.\nPress J to fire three feathers\nin a fan instead of one arrow.",
         riderSeat = .70, artistPose = true,
         active = "jump", featherShot = true,
+        bend = { neck = .08, tail = .115 },
         run = deinRun, fire = deinFire,
         jump = deinJump,
         idle = "mount_dein_run0", sleep = "mount_dein_sleep",
@@ -256,6 +262,7 @@ D.mounts = {
         summary = "Fly over ground hazards for\n%s seconds. Line up a clear path\nbefore you land.",
         riderSeat = .32, artistPose = true,
         active = "fly", passive = nil,
+        bend = { neck = .075, tail = .015, wing = .13 },
         run = eightPoses("mount_pter_run", Config.player.pterFrameTime), fly = pterFlight,
         unfold = { "mount_pter_fly_open0", "mount_pter_fly_open1" },
         idle = "mount_pter_run0", sleep = "mount_pter_sleep",

@@ -29,7 +29,7 @@ Shader "Surf/Sprite"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile_local __ DINO_UPRIGHT DINO_CAST_SHADOW
+            #pragma multi_compile_local __ DINO_UPRIGHT DINO_CAST_SHADOW DINO_BEND
             #include "UnityCG.cginc"
 
             struct appdata
@@ -49,6 +49,8 @@ Shader "Surf/Sprite"
 
             sampler2D _MainTex;
             float4 _MainTex_ST;
+            float4 _DinoBend; // world right, neck and tail displacement
+            float3 _DinoPose; // aspect ratio, signed inside-wing fold, feather tail curl
             fixed4 _Color;
             fixed4 _DinoTint;
             fixed4 _DinoLift;
@@ -59,12 +61,50 @@ Shader "Surf/Sprite"
             float _DinoLightCount;
             #include "DinoClouds.cginc"
 
+            // Curve the extended feather tail along a circular arc. Keep each
+            // cross section perpendicular to the tangent so the plume retains
+            // its width and the tip travels the full length of the drawing.
+            float2 whipOffset(float2 uv, float curl)
+            {
+                // The tail joins the hip near (140, 102) in the 244x194 pose.
+                if (uv.x <= .575 || uv.y > .55) return 0;
+                float2 local = (uv - float2(.575, .475)) * float2(_DinoPose.x, 1);
+                float coil = 1 - abs(curl - 1);
+                float root = .96 * coil + 1.78 * saturate(curl - 1);
+                float arc = 3.45 * coil * local.x / .5;
+                float mid = root + .5 * arc;
+                float chord = arc < .001 ? local.x : local.x * sin(.5 * arc) / (.5 * arc);
+                float2 spine = chord * float2(cos(mid), -sin(mid));
+                float tangent = root + arc;
+                return spine + local.y * float2(sin(tangent), cos(tangent)) - local;
+            }
+
             v2f vert (appdata v)
             {
                 v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-                o.wp = mul(unity_ObjectToWorld, v.vertex).xy;
+                float4 world = mul(unity_ObjectToWorld, v.vertex);
+                #if defined(DINO_BEND)
+                    // Keep the feet and saddle fixed. The neck leads above the
+                    // shoulders, while the tail trails below the hips.
+                    float neck = saturate((v.uv.y - .65) / .35);
+                    float tail = saturate((.35 - v.uv.y) / .35);
+                    float bend = dot(float2(neck * neck, tail * tail), _DinoBend.zw);
+                    float across = (v.uv.x - .5) * _DinoPose.x;
+                    float fold = across * _DinoPose.y > 0 ? across * abs(_DinoPose.y) : 0;
+                    float2 right = _DinoBend.xy;
+                    world.xy += right * (bend - fold);
+                    // Rotate the skull and tail tip with the spine.
+                    float slope = 2 * (neck * _DinoBend.z - tail * _DinoBend.w) / .35;
+                    world.xy += float2(right.y, -right.x) * across * slope;
+                    if (_DinoPose.z > 0)
+                    {
+                        float2 offset = whipOffset(v.uv, _DinoPose.z);
+                        world.xy += right * offset.x + float2(-right.y, right.x) * offset.y;
+                    }
+                #endif
+                o.pos = mul(UNITY_MATRIX_VP, world);
+                o.wp = world.xy;
                 o.color = v.color;
                 return o;
             }
@@ -96,7 +136,7 @@ Shader "Surf/Sprite"
                 // Passing clouds shade the scenery, pickups and rider together.
                 float3 daylight = lerp(float3(.50,.66,.85), float3(2.16,1.66,1.05), opening);
                 c.rgb *= lerp(1.0, daylight, _DinoSun.z);
-                #if defined(DINO_UPRIGHT)
+                #if defined(DINO_UPRIGHT) || defined(DINO_BEND)
                     // Derivatives keep the lit edge on the sunward side of mirrored sprites.
                     float2 offset = ddx(i.uv) * _DinoSun.x + ddy(i.uv) * _DinoSun.y * sign(ddy(i.wp.y));
                     float edge = saturate(c.a - tex2D(_MainTex, i.uv + offset * 1.8).a);

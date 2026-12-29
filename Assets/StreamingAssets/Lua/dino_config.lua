@@ -58,6 +58,9 @@ C.arrow = {
 
 C.feather = {
     windup = .16, hold = .10, recovery = .14,
+    riderWindup = .18, riderHold = .05, riderRecovery = .19,
+    coilAt = .4, -- fraction of windup spent drawing the tail back
+    counterTurn = 9, -- degrees opposite the swing
     tailRight = 116 / 64, tailUp = 16 / 64, -- release tip relative to the sprite pivot
     spreadDeg = 16,
     enemySpreadDeg = 12.6,
@@ -303,8 +306,10 @@ C.player = {
     trexFrameTime = .04,
     trexChaseFrameTime = .055,
     paraFrameTime = .05,
-    paraTurnTime = .12,       -- 20 degree step, visual only
-    paraTurnMax = .18,        -- cap for centering or a forced reversal
+    turnTime = .12,           -- 20 degree step, visual only
+    turnMax = .18,            -- cap for centering or a forced reversal
+    jumpLift = .5,
+    jumpScale = .45,
     chickFrameTime = .035,
     ankyloFrameTime = .06,
     pterFrameTime = .055,
