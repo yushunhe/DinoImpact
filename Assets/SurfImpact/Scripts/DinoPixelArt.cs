@@ -133,6 +133,10 @@ namespace DinoImpact
                 case "clubmoss_small":  units = 0.9f; return true;
                 case "horsetail":       units = 1.8f; return true;
                 case "horsetail_cone":  units = 1.4f; return true;
+                case "marsh_tree_fern": units = 4.8f; return true;
+                case "marsh_cycad_bed": units = 2.9f; return true;
+                case "marsh_giant_horsetail": units = 3.1f; return true;
+                case "marsh_sword_palm": units = 4.4f; return true;
                 case "crown":           units = 1.3f; return true;
                 case "crown_small":     units = 0.9f; return true;
                 default:                units = 0f;   return false;
@@ -1532,7 +1536,7 @@ namespace DinoImpact
         /// </summary>
         public static Texture2D GroundPatch(string kind, int tilesX, int tilesY, int variant)
         {
-            if (kind != "fern" && kind != "swamp") kind = "fern";
+            if (kind != "fern" && kind != "swamp" && kind != "floodplain") kind = "fern";
             tilesX = Mathf.Clamp(tilesX, 1, 12);
             tilesY = Mathf.Clamp(tilesY, 1, 12);
             variant &= 3;
@@ -1543,6 +1547,7 @@ namespace DinoImpact
                 PatchCache[artKey] = painted;
             }
             if (painted != null) return painted;
+            if (kind == "floodplain") kind = "swamp";
 
             string key = kind + ":" + tilesX + "x" + tilesY + ":" + variant;
             if (PatchCache.TryGetValue(key, out Texture2D cached)) return cached;

@@ -2152,6 +2152,84 @@ W.update(.05, P)
 check(host.terrain.count() == patches and next(W.cells) ~= nil,
     "updating at the same position after a clear restores terrain and vegetation")
 
+io.write("floodplain entry, banks and exit\n")
+do
+    local cell, zone = Config.terrain.cell, Config.terrain.floodplain
+    local first = math.floor(zone.firstAt / cell + .5)
+    local function isWet(cx, cy)
+        local plan = W.debugTerrainPlan(cx, cy)
+        return plan and plan.kind == "floodplain"
+    end
+    local function loaded()
+        for _, patch in pairs(host._debug.terrain()) do
+            if patch.kind == "floodplain" then return true end
+        end
+        return false
+    end
+    startFresh()
+    check(not loaded(), "the opening meadow is unchanged")
+    for row = 1, first do
+        Game.debugSetPlayer({ y = row * cell, distance = row * cell })
+        W.update(.05, P)
+    end
+    local band = not isWet(0, first - 1) and not isWet(0, first + zone.rows)
+    for row = first, first + zone.rows - 1 do
+        for x = -3, 3 do band = band and isWet(x, row) end
+    end
+    check(loaded() and band, "a finite stretch of shallows spans all headings")
+    local pool = W.debugTerrainPlan(0, first).blobs[1]
+    Game.debugSetPlayer({ x = pool.x, y = pool.y, distance = pool.y })
+    check(not W.onPond(P.x, P.y) and P.speed() == P.cruiseSpeed(),
+        "the bright shallows do not inherit deep swamp slowdown")
+    local plants, behind = {}, true
+    for _, item in ipairs(W.cells["0:" .. first].items) do
+        local e = host._debug.entities()[item.id]
+        plants[e.kind] = true
+        behind = behind and e.order and e.order < -10000
+    end
+    check(behind and plants.cycad and plants.palm and (plants.horsetail or plants.horsetail_cone),
+        "bank plants sit behind the rider and pickups")
+    local function bankSignature()
+        local entries = {}
+        for _, item in ipairs(W.cells["0:" .. first].items) do
+            local e = host._debug.entities()[item.id]
+            entries[#entries + 1] = string.format("%s/%.4f/%.4f/%.4f", e.kind, item.x, item.y, e.scale[1])
+        end
+        return table.concat(entries, "|")
+    end
+    local signature = bankSignature()
+    local rich, kinds = true, {}
+    for _, bank in pairs(W.cells) do
+        if isWet(bank.cx, bank.cy) then
+            local found = {}
+            for _, item in ipairs(bank.items) do
+                local kind = host._debug.entities()[item.id].kind
+                found[kind], kinds[kind] = true, true
+            end
+            rich = rich and found.marsh_tree_fern and found.marsh_cycad_bed
+                and found.marsh_giant_horsetail and found.marsh_sword_palm
+                and #bank.items >= zone.bankGroups * (zone.bankPatch.count + 1)
+        end
+    end
+    check(rich and kinds.crown and kinds.clubmoss_small and kinds.flower,
+        "every pool mixes four large stands with a varied understory")
+    W.update(.05, { x = -220, y = P.y, distance = P.distance, heading = -2 })
+    W.update(.05, P)
+    local same = W.debugTerrainPlan(0, first).blobs[1]
+    check(same.x == pool.x and same.y == pool.y and same.variant == pool.variant,
+        "turning and reloading a bank preserves its location and artwork")
+    check(bankSignature() == signature, "reloading a floodplain bank restores plant species, positions and sizes")
+    local exit = (first + zone.rows + 4) * cell
+    W.update(.05, { x = 0, y = exit, distance = exit })
+    check(not loaded(), "all floodplain tiles unload after returning to grassland")
+    startFresh()
+    local angle = math.rad(Config.heading.angleDeg[2])
+    local y = zone.firstAt * math.cos(angle)
+    W.update(.05, { x = zone.firstAt * math.sin(angle), y = y, distance = zone.firstAt, heading = 2 })
+    check(isWet(5, math.floor(y / cell + .5)), "diagonal runs use the odometer and reset the previous entrance")
+    startFresh()
+end
+
 io.write("skill badge feedback\n")
 do
     local icons, visible = host._debug.icons(), host._debug.visible()

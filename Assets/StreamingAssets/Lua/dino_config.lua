@@ -189,6 +189,14 @@ C.terrain = {
     radius    = 2,       -- 玩家周围生成几圈地貌格
     fern      = { chance = .30, minFrac = .34, maxFrac = .78 },
     swamp     = { chance = .10, minFrac = .26, maxFrac = .58 },
+    floodplain = {
+        firstAt = 126,  -- 预计到达湿地的里程，入口对齐到最近一行地块
+        rows = 6,       -- 直行约 108 米
+        patchSize = 24,
+        bankGroups = 4,
+        bankPatch = { count = 3, width = 1.1, depth = .68, scale = 1.15 },
+        colonyScale = { .85, 1.22 },
+    },
     aspectMin = .72,     -- 地块高/宽
     aspectMax = 1.30,
     jitter    = .14,     -- 中心在格内抖动（格边长的比例）

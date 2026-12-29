@@ -337,7 +337,7 @@ namespace DinoImpact
             entity.Set("setTrail", Fn((s, a) => DynValue.Nil));
 
             // ------------------------------------------------------------- terrain
-            // Ground biome patches (fern / swamp) stamped on the endless grass
+            // Ground biome patches stamped on the endless grass
             // plane. x,y are the patch centre; w,h its world size.
             terrain.Set("add", Fn((s, a) =>
             {
@@ -758,7 +758,6 @@ namespace DinoImpact
 
         int AddTerrain(string kind, float x, float y, float w, float h, int variant)
         {
-            if (kind != "fern" && kind != "swamp") kind = "fern";
             // Snap to whole 2-unit ground tiles so the patch pattern matches the
             // base plane's texel grid.
             int tx = Mathf.Clamp(Mathf.RoundToInt(w / 2f), 1, 12);

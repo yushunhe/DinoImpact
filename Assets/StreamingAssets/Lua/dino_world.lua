@@ -15,13 +15,17 @@ local W = {
     cells = {},
 }
 local centerX, centerY
+local floodplainRow
 
 -- Each habitat mixes low plants with different silhouettes in every patch.
 local communities = {
     meadow = { "fern_frond", "clubmoss_small", "crown_small", "flower" },
     fern = { "fern", "fern_frond", "crown", "clubmoss_small" },
     swamp = { "horsetail", "horsetail_cone", "fern_frond" },
+    floodplain = { "horsetail_cone", "fern_frond", "crown", "horsetail", "fern", "clubmoss_small", "flower" },
 }
+
+local bankColonies = { "marsh_tree_fern", "marsh_giant_horsetail", "marsh_cycad_bed", "marsh_sword_palm" }
 
 -- Park-Miller LCG. Pure arithmetic so it behaves identically in Lua 5.2
 -- (MoonSharp) and 5.4, and each cell always rolls the same scenery.
@@ -50,12 +54,13 @@ local function cellKey(cx, cy)
 end
 
 -- --------------------------------------------------------------- terrain
--- 参考 Assets/Art/地貌.jpg 的三种地貌：草地（底图）、蕨叶地、沼泽地。
+-- 常规地貌参考 Assets/Art/地貌.jpg，限距湿地单独覆盖一段。
 -- 底图由 C# 的 DinoHost 无限平铺；蕨叶/沼泽是以世界坐标盖在上面的
 -- "地块"(Host.terrain)，用更大的格子判定 + 确定性哈希，同样的坐标永远
 -- 掷出同样的地貌。每格至多一种，草地的概率 = 1 - 蕨叶 - 沼泽。
 local TC = Config.terrain.cell
 local TRAD = Config.terrain.radius
+local LOOKAHEAD = math.max(TRAD, RADIUS)
 local TCULL = TRAD + 1
 local terrainCells = {}
 local ponds = {}
@@ -79,11 +84,34 @@ local function terrainSeed(cx, cy)
     return (cx * 92837111 + cy * 689287499 + 283923481) % 2147483647
 end
 
--- 纯计算、不碰 Host：返回 nil（草地）或
--- { kind = "fern"|"swamp", blobs = { {x,y,w,h,variant}, ... } }
+-- Lock the entrance to the world when it comes into streaming range. The
+-- odometer includes sideways travel, so y alone would penalise angled runs.
+local function planFloodplain(P, cy)
+    if floodplainRow or not P.distance or cy == centerY then return end
+    local remaining = Config.terrain.floodplain.firstAt - P.distance
+    local angle = Config.heading.angleDeg[P.heading or 0]
+    local row = math.floor((P.y + remaining * math.cos(math.rad(angle))) / CELL + .5)
+    if row <= cy + LOOKAHEAD then
+        -- A late turn can put the prediction inside already visible scenery.
+        floodplainRow = centerY and math.max(row, centerY + LOOKAHEAD + 1) or row
+    end
+end
+
+-- Pure cell plan: grass (nil) or { kind, blobs = { {x,y,w,h,variant}, ... } }.
 local function terrainPlan(cx, cy)
     local T = Config.terrain
     local rng = makeRng(terrainSeed(cx, cy))
+    if floodplainRow and cy >= floodplainRow and cy < floodplainRow + T.floodplain.rows then
+        -- Stagger the sandy banks so neighbouring pools leave winding spits of land.
+        local x = (cx + .25 + .5 * (cy % 2)) * TC + rng.range(-1, 1)
+        local y = (cy + .5) * TC + rng.range(-2, 2)
+        local size = T.floodplain.patchSize
+        -- Neighbours must not repeat the same distinctive stump or driftwood.
+        local variant = (cx + 2 * cy + math.floor(cy / 3)) % 4
+        return { kind = "floodplain", blobs = {
+            { x = x, y = y, w = size, h = size, variant = variant },
+        } }
+    end
     local roll = rng.float()
     local kind, spec
     if roll < T.fern.chance then
@@ -180,6 +208,11 @@ local function spawnInCell(cx, cy)
         local id = Host.entity.new(kind, x, y, .1)
         Host.entity.setScale(id, scale, scale, 1)
         Host.entity.setFlip(id, rng.chance(.5), false)
+        if terrain and terrain.kind == "floodplain" then
+            -- The dense banks are scenery. Never cover a pickup or the rider.
+            local bankY = y - floodplainRow * CELL
+            Host.entity.setOrder(id, -18000 - math.floor(bankY * 8))
+        end
         items[#items + 1] = { id = id, x = x, y = y }
     end
 
@@ -198,7 +231,30 @@ local function spawnInCell(cx, cy)
         end
     end
 
-    if terrain or rng.chance(Config.world.meadowCover) then
+    if terrain and terrain.kind == "floodplain" then
+        local pool = terrain.blobs[1]
+        local zone = Config.terrain.floodplain
+        local groups = zone.bankGroups
+        local first = rng.int(1, #bankColonies)
+        local start = rng.range(0, 2 * math.pi)
+        for i = 1, groups do
+            local angle = start + (i + rng.range(-.2, .2)) * 2 * math.pi / groups
+            local dx, dy = math.cos(angle), math.sin(angle)
+            local r = pool.w * rng.range(.28, .36)
+            local x, y = pool.x + dx * r, pool.y + dy * r
+            plantPatch(x, y, angle + math.pi / 2, zone.bankPatch)
+            if i <= 2 then
+                add(i == 1 and "cycad" or "palm", x + dx, y + dy, rng.range(.8, 1.18))
+            end
+            -- Offset large stands from the low plants. Horsetails grow nearer
+            -- the water, while the spreading crowns fill gaps between pools.
+            local kind = bankColonies[(first + i - 2) % #bankColonies + 1]
+            local side = angle + rng.range(.32, .78)
+            local radius = pool.w * (kind == "marsh_giant_horsetail" and .24 or rng.range(.32, .40))
+            add(kind, pool.x + radius * math.cos(side), pool.y + radius * math.sin(side),
+                rng.range(zone.colonyScale[1], zone.colonyScale[2]))
+        end
+    elseif terrain or rng.chance(Config.world.meadowCover) then
         local angle = rng.range(0, 2 * math.pi)
         local dx, dy = math.cos(angle), math.sin(angle)
         local cxWorld, cyWorld = (cx + .5) * CELL, (cy + .5) * CELL
@@ -249,6 +305,7 @@ function W.clear()
     W.cells = {}
     clearTerrain()
     centerX, centerY = nil, nil
+    floodplainRow = nil
 end
 
 function W.reset(P)
@@ -260,6 +317,7 @@ function W.update(dt, P)
     -- Vegetation and terrain share the same grid, and neither changes within a cell.
     local cx, cy = math.floor(P.x / CELL), math.floor(P.y / CELL)
     if cx == centerX and cy == centerY then return end
+    planFloodplain(P, cy)
     fillAround(cx, cy)
     cullAround(cx, cy)
     fillTerrain(cx, cy)

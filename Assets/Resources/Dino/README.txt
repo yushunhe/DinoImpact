@@ -28,6 +28,9 @@ placeholder.
   ground_grass.png   seamless moss, short meadow grass, windswept grass and dry grass
   terrain_fern_0.png ... terrain_fern_3.png    four fern beds on transparent ground
   terrain_swamp_0.png ... terrain_swamp_3.png  four marsh pools with painted shorelines
+  terrain_floodplain_0.png ... terrain_floodplain_3.png  sandy shallows with reeds and driftwood
+  marsh_tree_fern.png, marsh_cycad_bed.png       tree ferns and paired cycads
+  marsh_giant_horsetail.png, marsh_sword_palm.png   jointed stems and sword-shaped leaves
   ground_fern.png    fallback tile for missing fern bed variants
   ground_swamp.png   fallback tile for missing marsh pool variants
   ground_path.png    tiling dirt-path texture
@@ -42,6 +45,14 @@ right. Layout and state changes live in dino_ui.lua.
 Regenerate the grassland with `python3 tools/art/make_grassland.py` (NumPy and
 Pillow). The 1024 px texture repeats every 64 world units. Import it with
 16 pixels per unit, Point filtering and Repeat wrapping on both axes.
+
+Regenerate the four 768 px floodplain patches and four marsh sprites with
+`python3 tools/art/make_floodplain.py` (NumPy and Pillow). Run this again
+after rebuilding the grove plants, since the banks use the same sprites.
+The soil is drawn at 16 pixels per unit and the foliage at 32. The separate
+stands vary in scale and position between pools. Use Point filtering and
+Clamp wrapping. Adjust the entrance, length and bank plants in
+`C.terrain.floodplain` in dino_config.lua.
 
 Regenerate the aligned 40×48 px rider sprites with `python3 tools/art/make_rider.py`
 (Pillow). It cuts both poses from `tools/art/rider-poses.png`, the pixel-art
