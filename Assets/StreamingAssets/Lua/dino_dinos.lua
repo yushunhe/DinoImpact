@@ -10,12 +10,16 @@ local U = require("util")
 local fx = require("fx")
 
 local E = Config.effects
+local rexConfig = Config.trex
+local rexScale = Config.dinoScale * rexConfig.visualScale
+local jawOffset = rexConfig.jawOffset * rexScale
 local OVERHEAD_ORDER = 300
 
 local Dino = {
     enemies = {},     -- nuisance dinos
     shots = {},       -- arrows and mounted feather shots
     their = {},       -- enemy projectiles (feathers, poop)
+    fallen = {},      -- tail strikes leave a visual only, outside combat
     kills = 0,
 }
 
@@ -53,6 +57,8 @@ end
 
 local function removeAt(list, i)
     local it = list[i]
+    if it == Dino.chaser then Dino.chaser = nil end
+    if it.starsId then fx.clearStars(it) end
     -- 睡觉的骑乘龙被射杀/吞掉：通知 track 清掉本体和 zzz
     if it.sleepMount and it.item then it.item.dead = true end
     if it.id and Host.entity.exists(it.id) then Host.entity.kill(it.id) end
@@ -256,14 +262,16 @@ function Dino.spawnEvent(kind, P, y)
 
     elseif kind == "trex" then
         -- 追逐的暴龙：从身后出现；玩家保持方向不变才会越追越快（1.2.6）
-        for _, enemy in ipairs(Dino.enemies) do
-            if enemy.chase then return end
-        end
+        if Dino.chaser then return end
         local rex = add(Dino.enemies, kind, P.x, P.y - 8, def.radius, {
             sprite = def.sprite, def = 0, chase = true,
-            life = def.dwell, vx = 0,
-            steerT = 0, lastH = P.heading,
+            life = def.dwell, vx = 0, vy = P.cruiseSpeed() * Config.trex.speedMin,
+            steerT = 0, lastH = P.heading, stride = 0,
         })
+        Dino.chaser = rex
+        rex.hipX = rex.x
+        rex.hipY = rex.y - jawOffset
+        Host.entity.setPos(rex.id, rex.hipX, rex.hipY, 0)
         fx.shake(.15, .3)
         return rex
 
@@ -501,8 +509,105 @@ local function hurtEnemy(e)
     return false
 end
 
+local function advanceChase(e, dt, P, T, herd)
+    local c = rexConfig
+    e.life = math.max(0, e.life - dt)
+    local targetX, speedMul = 0, c.speedMax
+    if e.life > 0 then
+        if P.heading ~= e.lastH then
+            e.steerT, e.lastH = 0, P.heading
+        end
+        e.steerT = e.steerT + dt
+        local ramp = math.min(1, e.steerT / Data.enemies.trex.rampTime)
+        speedMul = U.lerp(c.speedMin, c.speedMax, ramp)
+        targetX = U.clamp((P.x - e.x) * c.lateralGain, -c.lateralLimit, c.lateralLimit)
+    end
+    e.vx = U.lerp(e.vx, targetX, U.expSmooth(c.steeringRate, dt))
+    e.vy = U.lerp(e.vy, P.cruiseSpeed() * speedMul, U.expSmooth(c.speedRate, dt))
+    local x, y = e.x + e.vx * dt, e.y + e.vy * dt
+    if blockingAt(T, x, y + 1) or blockedByHerd(herd, x, y + 1, true) then
+        e.still = true
+        fx.event("impact", e.x, e.y + 1, 1.2)
+        fx.shake(.25, .3)
+        return
+    end
+    e.x, e.y = x, y
+
+    -- Accumulate travel so acceleration never skips back to an earlier step.
+    local speed = math.sqrt(e.vx * e.vx + e.vy * e.vy)
+    local cadence = math.min(speed / Config.run.speed0, c.cadenceMax)
+    e.stride = (e.stride + dt * cadence / e.run.frameTime) % #e.run
+    local pose = e.run[1 + math.floor(e.stride)]
+    if e.pose ~= pose then
+        e.pose = pose
+        Host.entity.setSprite(e.id, pose)
+    end
+
+    -- Steer the jaws first. The hips follow the new path with a delay.
+    local heading = -U.atan2(e.vx, e.vy) * U.deg
+    e.rotZ = U.lerp(e.rotZ, heading, U.expSmooth(c.bodyTurnRate, dt))
+    local bend = U.clamp((e.rotZ - heading) / 25, -1, 1)
+    local phase = e.stride * U.tau / #e.run
+    local neck = .055 * bend + .009 * math.sin(phase)
+    local angle = e.rotZ * U.rad
+    e.hipX = x + jawOffset * math.sin(angle)
+    e.hipY = y - jawOffset * math.cos(angle)
+    Host.entity.setPos(e.id, e.hipX, e.hipY, 0)
+    Host.entity.setRot(e.id, 0, 0, e.rotZ)
+    Host.entity.setLean(e.id, neck, .095 * bend, 0)
+end
+
+local function updateFalls(dt)
+    local c = rexConfig
+    local fadeAt = c.fallTime + c.skidTime + c.groundTime
+    for i = #Dino.fallen, 1, -1 do
+        local e = Dino.fallen[i]
+        e.fallT = e.fallT + dt
+        local t = e.fallT
+        if t >= fadeAt + c.fadeTime then
+            removeAt(Dino.fallen, i)
+        else
+            local drop = U.clamp01(t / c.fallTime)
+            local skid = U.clamp01((t - c.fallTime) / c.skidTime)
+            local bounce = math.sin(math.pi * skid) * (1 - skid)
+            local roll = ease(drop) - .1 * bounce
+            local x = e.hipX + e.side * (.95 * drop + .36 * fx.ease.quad_out(skid))
+            local y = e.hipY + 1.3 * fx.ease.quad_out(drop) + .25 * bounce
+            local pose = Data.enemies.trex.fall[drop < .4 and 1 or drop < .83 and 2 or 3]
+            if pose ~= e.pose then
+                e.pose = pose
+                Host.entity.setSprite(e.id, pose)
+                Host.entity.setFlip(e.id, e.side > 0, false)
+            end
+            Host.entity.setPos(e.id, x, y, 0)
+            local angle = U.lerp(e.rotZ, -e.side * 83, roll)
+            Host.entity.setRot(e.id, 0, 0, angle)
+            Host.entity.setScale(e.id, rexScale * (1 - .25 * roll), rexScale, 1)
+            local recoil = math.sin(math.pi * drop) * e.side
+            Host.entity.setLean(e.id, .065 * recoil, .15 * roll * e.side * (1 - skid), 0)
+            if t >= c.fallTime and t - dt < c.fallTime then
+                fx.event("impact", x + e.side, y, .85)
+                fx.shake(.13, .18)
+                fx.sound(Config.juice.hurtSound, .45)
+            end
+            if drop == 1 then
+                local headX = x - jawOffset * math.sin(angle * U.rad)
+                local headY = y + jawOffset * math.cos(angle * U.rad)
+                fx.syncStars(e, headX, headY + .85, t, math.floor(-y * 8) + 2)
+            end
+            if t > fadeAt then
+                local alpha = 1 - (t - fadeAt) / c.fadeTime
+                Host.entity.setColor(e.id, alpha)
+                Host.entity.setColor(e.starsId, alpha)
+                for _, star in ipairs(e.stars) do Host.entity.setColor(star, alpha) end
+            end
+        end
+    end
+end
+
 -- ------------------------------------------------------------------ update
 function Dino.update(dt, P, T)
+    updateFalls(dt)
     local cull = P.y - Config.world.cullBack
 
     -- player projectiles ----------------------------------------------
@@ -618,29 +723,7 @@ function Dino.update(dt, P, T)
             gone = e.dropClock >= e.finishedAt
 
         elseif e.chase then
-            if not e.still and not gone then
-                local c = Config.trex
-                e.life = math.max(0, e.life - dt)
-                local x, speedMul = e.x, c.speedMax
-                if e.life > 0 then
-                    if P.heading ~= e.lastH then
-                        e.steerT = 0
-                        e.lastH = P.heading
-                    end
-                    e.steerT = e.steerT + dt
-                    local ramp = math.min(1, e.steerT / Data.enemies.trex.rampTime)
-                    speedMul = c.speedMin + (c.speedMax - c.speedMin) * ramp
-                    x = x + U.clamp((P.x - x) * 2.2, -4, 4) * dt
-                end
-                local y = e.y + P.cruiseSpeed() * speedMul * dt
-                if blockingAt(T, x, y + 1) or blockedByHerd(herd, x, y + 1, true) then
-                    e.still = true
-                    fx.event("impact", e.x, e.y + 1, 1.2)
-                    fx.shake(.25, .3)
-                else
-                    e.x, e.y = x, y
-                end
-            end
+            if not e.still and not gone then advanceChase(e, dt, P, T, herd) end
             local pursuing = not e.still and e.life > 0
             if not gone and pursuing then
                 for j = #Dino.enemies, 1, -1 do
@@ -655,8 +738,12 @@ function Dino.update(dt, P, T)
             end
             if not gone and P.alive and P.flyT <= 0 and overlaps(e, P) then
                 -- 甲龙被动：尾巴拍飞追上来的暴龙（本次追杀结束，算一次击杀）
-                if P.onChaseCatch and P.onChaseCatch(e) then
-                    removeAt(Dino.enemies, i)
+                local side = P.onChaseCatch and P.onChaseCatch(e)
+                if side then
+                    table.remove(Dino.enemies, i)
+                    Dino.chaser = nil
+                    e.fallT, e.side = 0, side
+                    Dino.fallen[#Dino.fallen + 1] = e
                     goto continue
                 end
                 P:hurt(true, "The chasing T-Rex caught you.")   -- 一口吞掉
@@ -720,7 +807,7 @@ function Dino.update(dt, P, T)
         if herd and not e.chase and not e.still and blockedByHerd(herd, e.x, e.y) then
             e.x, e.y = oldX, oldY
         end
-        if e.run and not e.still then
+        if e.run and not e.still and not e.chase then
             local poses = e.fireFrame and Data.enemies[e.kind].fire or e.run
             local rate = poses.frameTime or Config.player.animRate
             local frame = e.fireFrame or (1 + math.floor(e.t / rate) % #poses)
@@ -732,7 +819,7 @@ function Dino.update(dt, P, T)
         if e.ptero then
             moveEnt(e, -.6)
             Host.entity.setOrder(e.id, OVERHEAD_ORDER)
-        elseif not gone then
+        elseif not gone and not e.chase then
             moveEnt(e)
         end
 
@@ -785,6 +872,7 @@ function Dino.update(dt, P, T)
 end
 
 function Dino.clear()
+    for i = #Dino.fallen, 1, -1 do removeAt(Dino.fallen, i) end
     for i = #Dino.shots, 1, -1 do removeAt(Dino.shots, i) end
     for i = #Dino.their, 1, -1 do removeAt(Dino.their, i) end
     for i = #Dino.enemies, 1, -1 do removeAt(Dino.enemies, i) end

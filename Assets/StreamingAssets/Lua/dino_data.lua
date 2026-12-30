@@ -141,6 +141,7 @@ D.enemies = {
     },
     trex = {
         label = "T-REX", sprite = trexChase[1], run = trexChase, radius = 1.3, def = 0,
+        fall = { "enemy_trex_fall0", "enemy_trex_fall1", "enemy_trex_fall2" },
         visualScale = Config.trex.visualScale,
         contact = "lethal",
         dwell = 12,        -- runs straight ahead after this many seconds

@@ -168,15 +168,25 @@ end
 -- ------------------------------------------------------------------ camera
 local function cameraTarget()
     local run = math.min(1, currentSpeed() / (R.speed0 * R.rampMax))
-    return P.x, P.y + Config.camera.yOffset, Config.camera.size - Config.camera.zoomRun * run
+    local back = P.cam.pullback
+    return P.x, P.y + Config.camera.yOffset - back, Config.camera.size - Config.camera.zoomRun * run + back
 end
 
 local function cameraSnap()
+    P.cam.pullback = 0
     P.cam.x, P.cam.y, P.cam.size = cameraTarget()
     Host.camera.set2d(P.cam.x, P.cam.y, P.cam.size)
 end
 
 local function cameraFollow(dt)
+    local rex = Dino.chaser
+    local back = #Dino.fallen > 0 and Config.trex.cameraPullback or 0
+    if rex and not rex.still and rex.y < P.y then
+        local distance = U.dist(P.x, P.y, rex.x, rex.y)
+        local visible = U.clamp01((Config.world.cullBack - distance) / Config.camera.size)
+        back = math.max(back, Config.trex.cameraPullback * visible)
+    end
+    P.cam.pullback = U.lerp(P.cam.pullback, back, U.expSmooth(Config.camera.sizeLerp, dt))
     local tx, ty, ts = cameraTarget()
     P.cam.x = U.lerp(P.cam.x, tx, U.expSmooth(Config.camera.followRate, dt))
     P.cam.y = U.lerp(P.cam.y, ty, U.expSmooth(Config.camera.followRate, dt))
@@ -254,16 +264,9 @@ local function setSprite(name)
     if P.id then Host.entity.setSprite(P.id, name) end
 end
 
-local function clearStars()
-    if not P.starsId then return end
-    Host.entity.kill(P.starsId)
-    for _, star in ipairs(P.stars) do Host.entity.kill(star) end
-    P.starsId, P.stars = nil, nil
-end
-
 function P.clear()
     clearChargeImpact()
-    clearStars()
+    fx.clearStars(P)
     for _, k in ipairs({ "id", "riderId" }) do
         if P[k] then Host.entity.kill(P[k]); P[k] = nil end
     end
@@ -311,6 +314,7 @@ function P.setMountSprites(set)
     -- Keep the current saddle angle through a swap, discard the old body bend.
     P.turn, P.neck, P.tail = nil, 0, 0
     P.tailWhip, P.nextFan = nil, nil
+    P.swat, P.windup = nil, 0
     P.frame, P.animT, P.shootPoseT = 0, 0, 0
     setSprite(set.idle)
     if P.id then
@@ -486,6 +490,30 @@ local function mountedWhip(dt, mountY, scale, tilt, pose)
     return angle, pose, 0
 end
 
+-- Draw the club aside as the jaws approach. Contact commits the swing even
+-- when the player is braking and the running animation is stationary.
+local function tailGuard(dt)
+    local c = Config.trex
+    local swat = P.swat
+    if swat then
+        swat.time = swat.time + dt
+        if swat.time < c.swingTime then
+            return U.lerp(swat.from, swat.side, fx.ease.sine_in_out(swat.time / c.swingTime))
+        end
+        local t = (swat.time - c.swingTime) / c.recoveryTime
+        if t < 1 then return swat.side * (1 - fx.ease.sine_in_out(t)) end
+        P.swat, P.windup = nil, 0
+    end
+    local rex = Dino.chaser
+    local draw = 0
+    if rex and not rex.still then
+        local gap = U.dist(P.x, P.y, rex.x, rex.y) - P.radius - rex.radius
+        draw = (rex.x >= P.x and -1 or 1) * U.clamp01(1 - gap / c.windupRange)
+    end
+    P.windup = U.lerp(P.windup, draw, U.expSmooth(18, dt))
+    return P.windup
+end
+
 function P:collectEgg()
     P.eggs = P.eggs + 1
 end
@@ -615,6 +643,11 @@ function P.update(dt)
         neck, tail = P.neck * bend.neck, P.tail * bend.tail
         if flying and bend.wing then wing = P.neck * bend.wing * lift end
     end
+    if P.onChaseCatch then
+        local swing = tailGuard(dt)
+        tilt = tilt + 15 * swing
+        neck, tail = neck + .055 * swing, tail + .19 * swing
+    end
     -- Only a grounded stun flashes, and the mount and rider flash together.
     local blink = P.invulnT > 0 and P.stunned and air <= 0
     local visible = not blink or math.floor(Host.time() / R.blinkRate) % 2 == 0
@@ -635,29 +668,13 @@ end
 -- Sync after ground contacts so a forced turn shows stars immediately.
 function P.syncStars()
     if not P.alive or (P.confuseT <= 0 and P.turnStarT <= 0) then
-        clearStars()
+        fx.clearStars(P)
         return
     end
     local x, y = Host.entity.getPos(P.riderId)
     local time = Host.time()
     y = y + 1.19 + .06 * math.sin(time * 9)
-    if not P.starsId then
-        P.starsId = Host.entity.new("dizzy_stars", x, y, -.5)
-        P.stars = {}
-        for i = 1, 3 do P.stars[i] = Host.entity.new("dizzy_star", x, y, -.5) end
-    end
-    local order = math.min(32765, mountOrder(P.y) + 3)
-    Host.entity.setPos(P.starsId, x, y, -.5)
-    Host.entity.setOrder(P.starsId, order)
-    for i, star in ipairs(P.stars) do
-        local angle = U.tau * (time * 1.25 + (i - 1) / 3)
-        local depth = math.sin(angle)
-        local size = 1 - .24 * depth
-        Host.entity.setPos(star, x + math.cos(angle), y + depth * .25, -.51)
-        Host.entity.setScale(star, size, size, 1)
-        Host.entity.setRot(star, 0, 0, -angle / U.rad)
-        Host.entity.setOrder(star, order + (depth > 0 and 1 or 2))
-    end
+    fx.syncStars(P, x, y, time, math.min(32765, mountOrder(P.y) + 3))
 end
 
 -- Title-screen breathing (keeps the default mount sprite alive looking busy).

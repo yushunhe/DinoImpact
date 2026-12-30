@@ -192,6 +192,32 @@ function fx.sound(name, vol)
     if Host.audio and Host.audio.play then Host.audio.play(name, vol or 1) end
 end
 
+function fx.clearStars(actor)
+    if not actor.starsId then return end
+    Host.entity.kill(actor.starsId)
+    for _, star in ipairs(actor.stars) do Host.entity.kill(star) end
+    actor.starsId, actor.stars = nil, nil
+end
+
+function fx.syncStars(actor, x, y, time, order)
+    if not actor.starsId then
+        actor.starsId = Host.entity.new("dizzy_stars", x, y, -.5)
+        actor.stars = {}
+        for i = 1, 3 do actor.stars[i] = Host.entity.new("dizzy_star", x, y, -.5) end
+    end
+    Host.entity.setPos(actor.starsId, x, y, -.5)
+    Host.entity.setOrder(actor.starsId, order)
+    for i, star in ipairs(actor.stars) do
+        local angle = (2 * math.pi) * (time * 1.25 + (i - 1) / 3)
+        local depth = math.sin(angle)
+        local size = 1 - .24 * depth
+        Host.entity.setPos(star, x + math.cos(angle), y + depth * .25, -.51)
+        Host.entity.setScale(star, size, size, 1)
+        Host.entity.setRot(star, 0, 0, -math.deg(angle))
+        Host.entity.setOrder(star, order + (depth > 0 and 1 or 2))
+    end
+end
+
 -- Build an #RRGGBBAA string from a base #RRGGBB and 0..1 alpha.
 function fx.rgba(hex, a)
     a = math.max(0, math.min(1, a))

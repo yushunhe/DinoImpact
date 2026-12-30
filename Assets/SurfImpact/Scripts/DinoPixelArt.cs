@@ -76,6 +76,8 @@ namespace DinoImpact
         {
             // The extended feather tail runs horizontally from column 23 of 40.
             if (name == "mount_dein_fire1") return ArticulatedSprite(raw, 40);
+            if (name == "enemy_trex" || name.StartsWith("enemy_trex_"))
+                return ArticulatedSprite(raw);
             if (name.StartsWith("mount_") && !name.StartsWith("mount_para_") &&
                 (name.Contains("_run") || name.Contains("_jump") || name.Contains("_fly")))
                 return ArticulatedSprite(raw);
@@ -85,7 +87,6 @@ namespace DinoImpact
                 name.StartsWith("mount_comps_") || name.StartsWith("mount_trike_") ||
                 name.StartsWith("mount_ankylo_") || name.StartsWith("mount_dein_") ||
                 name.StartsWith("mount_pter_") || name.StartsWith("mount_para_") || name.StartsWith("mount_trex_") ||
-                name == "enemy_trex" || name.StartsWith("enemy_trex_run") ||
                 name.StartsWith("enemy_para_baby") || name.StartsWith("enemy_sauropod_walk")) return raw;
             Vector2 pivot = new Vector2(.5f, .5f);
             if (name.StartsWith("dino_") || name.StartsWith("mount_") ||

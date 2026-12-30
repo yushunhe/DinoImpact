@@ -1448,19 +1448,44 @@ do
     step(.05, { mount = true, stop = true })
     check(P.onChaseCatch ~= nil and P.onBullet ~= nil, "mounting the ankylosaurus installs its tail hooks")
     local rex = Game.debugSpawnEnemy("trex", P.x, P.y - 1)
-    rex.y = P.y   -- 追上来了
+    rex.y = P.y - 3
     local kills = D.kills
+    steps(4, .05, { stop = true })
+    check(P.windup < 0 and D.kills == kills, "the club draws back before contact")
     step(.05, { stop = true })
     check(P.alive and P.hp == Config.run.hpStart and not P.stunned,
         "the tail swats the chasing T-Rex instead of being eaten")
-    check(D.kills == kills + 1 and #D.enemies == 0 and not Host.entity.exists(rex.id),
-        "the swatted T-Rex is driven off and counts as a kill")
-    rex = Game.debugSpawnEnemy("trex", P.x, P.y - 1)
+    local actor = host._debug.entities()[rex.id]
+    check(D.kills == kills + 1 and #D.enemies == 0 and D.fallen[1] == rex and actor,
+        "a swatted T-Rex leaves combat immediately and counts once")
+    steps(2, .05, { stop = true })
+    check(host._debug.entities()[P.id].lean[2] > .1 and actor.rot[3] < -5,
+        "the club follows through and the T-Rex starts tipping sideways")
+    steps(6, .05, { stop = true })
+    check(actor.sprite == Data.enemies.trex.fall[3] and actor.rot[3] < -70 and not P.swat,
+        "the adult lands on its side and the club returns to rest")
+    local star = rex.stars[1]
+    check(Host.entity.exists(star), "the dazed adult shows stars on landing")
+    steps(24, .05, { stop = true })
+    check(#D.fallen == 0 and not Host.entity.exists(rex.id) and not Host.entity.exists(star)
+        and D.kills == kills + 1 and P.alive,
+        "the grounded adult fades once without hurting a stationary rider")
+    rex = Game.debugSpawnEnemy("trex", P.x - .25)
     check(rex ~= nil, "a new chase can start after a swat")
-    Host.entity.kill(rex.id)
-    for i = #D.enemies, 1, -1 do
-        if D.enemies[i] == rex then table.remove(D.enemies, i) end
-    end
+    rex.y = P.y - 1
+    steps(3, .05, { stop = true })
+    check(host._debug.entities()[rex.id].rot[3] > 0, "a left-side attacker falls to the left")
+    local nextRex = Game.debugSpawnEnemy("trex", P.x)
+    check(nextRex and D.chaser == nextRex, "a falling sprite does not reserve the chase slot")
+    Game.debugSpawnMount("comps", P.x, P.y + 2)
+    step(.05, { mount = true, stop = true })
+    check(P.alive and not P.swat and P.windup == 0 and Host.entity.exists(rex.id),
+        "a mount swap cancels the club swing while the harmless fall continues")
+    Game.debugClearTrack()
+    check(not Host.entity.exists(rex.id) and #D.fallen == 0 and not D.chaser,
+        "clearing the track removes a mid-fall sprite and the next pursuer")
+    Game.debugSpawnMount("ankylo", P.x, P.y + 2)
+    step(.05, { mount = true, stop = true })
 
     -- 驰龙羽毛：没开技能也弹开，不耗次数
     local attacker = Game.debugSpawnEnemy("dein", P.x, P.y + 5)
@@ -1548,16 +1573,34 @@ do
     local seen = {}
     check(#run == 8 and run[1] == "enemy_trex" and run[5] == "enemy_trex_run1",
         "the original adult footfalls are half a stride apart")
-    step(.005, { stop = true })
-    for i, pose in ipairs(run) do
-        check(not seen[pose] and rex.pose == pose, "chasing T-Rex reaches distinct stride pose " .. i)
-        seen[pose] = true
-        step(run.frameTime, { stop = true })
+    local actor = host._debug.entities()[rex.id]
+    local travel, nextPose = 0, 1
+    for frame = 1, 60 do
+        local x, y = rex.x, rex.y
+        step(.01, { stop = true })
+        travel = travel + math.sqrt((rex.x - x)^2 + (rex.y - y)^2)
+        if not seen[rex.pose] then
+            check(rex.pose == run[nextPose], "chasing T-Rex reaches distinct stride pose " .. nextPose)
+            seen[rex.pose] = true
+            nextPose = nextPose + 1
+        end
+        if frame == 6 then
+            check(rex.vx < 0 and rex.vx > -Config.trex.lateralLimit and actor.rot[3] > 0
+                and actor.lean[1] < 0, "jaws lead a smooth bank toward the left")
+        end
     end
+    check(nextPose == 9 and math.abs(rex.stride - travel / (Config.run.speed0 * run.frameTime) % 8) < .001,
+        "the adult keeps its stride in phase with ground travel")
+    check(P.cam.pullback > 0 and actor.y < rex.y - 2, "the camera opens behind the rider and the jaws lead the body")
     local x, y = rex.x, rex.y
+    local approach = math.abs(rex.vx)
     rex.life = .01
     step(.05, { stop = true })
-    check(Host.entity.exists(rex.id) and rex.x == x and rex.y > y, "after pursuit the T-Rex runs straight on")
+    check(Host.entity.exists(rex.id) and math.abs(rex.vx) < approach and rex.y > y,
+        "after pursuit the T-Rex eases out of its last turn")
+    steps(18, .05, { stop = true })
+    check(math.abs(rex.vx) < .01 and math.abs(actor.rot[3]) < 2 and math.abs(rex.x - x) < 1,
+        "the departing adult straightens without tracking the rider")
     steps(150, .05, { stop = true })
     check(not Host.entity.exists(rex.id) and rex.y > P.y + Config.spawn.ahead + 16,
         "the departing T-Rex runs past the forward cull boundary")

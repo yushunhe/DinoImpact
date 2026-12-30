@@ -136,6 +136,36 @@ def rex_leg(size, foot, pose, small):
     return leg
 
 
+def export_rex_fall(body, foot, output):
+    # The near knee folds, the far foot kicks out, then both legs go slack.
+    # Leave room either side of the hips for the splayed toes.
+    poses = (
+        ((41, 113, 36, 155, 32, 163, .3), (40, 115, 36, 144, 29, 137, -.7)),
+        ((32, 105, 23, 136, 16, 127, -.4), (38, 117, 28, 162, 21, 171, 0)),
+        ((33, 114, 24, 149, 24, 154, .2), (53, 128, 55, 167, 51, 175, .2)),
+    )
+    for index, (left, right) in enumerate(poses):
+        size = (body.width + 48, body.height)
+        torso = Image.new('RGBA', size)
+        torso.alpha_composite(body, (24, 0))
+        # The skull recoils and the tail trails the hips as the body rolls.
+        torso = move_body(torso, (2, 4, 5)[index], [(0, 0), (56, 0), (75, 6), (91, 0)],
+                          [(118, -5), (144, -8), (160, 0)],
+                          [(180, 0, -2), (205, 3, -4), (232, 11, -1),
+                           (252, 21, 5), (270, 33, 11)], (-4, 0, -2)[index])
+        near = rex_leg(size, foot, left, False)
+        far = rex_leg(size, foot, right, False).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        if index == 2:
+            # On its flank the upper thigh folds across the ribcage.
+            far.alpha_composite(torso)
+            limb(ImageDraw.Draw(far), [(54, 135, 16), (34, 115, 10)], RUST)
+            far.alpha_composite(near)
+        else:
+            far.alpha_composite(near)
+            far.alpha_composite(torso)
+        far.save(output / f'enemy_trex_fall{index}.png')
+
+
 def export_rex(sources, output):
     with Image.open(sources / 'trex-adult.png') as art:
         adult = art.convert('RGBA')
@@ -146,6 +176,7 @@ def export_rex(sources, output):
     trim_flank(adult, [(94, 10), (103, 9), (113, 4), (124, 3)], (-1,))
     trim_flank(adult, [(145, 8), (152, 16), (158, 22), (167, 26), (181, 28),
                         (190, 30), (204, 32)], (1,))
+    export_rex_fall(adult, adult_foot, output)
     trim_flank(young, [(55, 8), (62, 6), (69, 4), (76, 6), (81, 9),
                         (86, 13), (91, 17)], (-1,))
     trim_flank(young, [(81, 7), (86, 12), (92, 18), (108, 19)], (1,))

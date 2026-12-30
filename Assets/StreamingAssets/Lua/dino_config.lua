@@ -96,6 +96,12 @@ C.para = {
 C.trex = {
     firstAt = 165, gapMin = 105, gapMax = 180, gapRange = 35,
     speedMin = .86, speedMax = 1.36, visualScale = 1.90,
+    lateralGain = 2.2, lateralLimit = 4, steeringRate = 8, speedRate = 9,
+    bodyTurnRate = 6, cadenceMax = 1.55,
+    jawOffset = 126 / 96, -- running sprite pivot to bite centre, before scaling
+    cameraPullback = 2.3, -- widen behind the player while keeping the forward view
+    windupRange = 1.5, swingTime = .12, recoveryTime = .24,
+    fallTime = .34, skidTime = .24, groundTime = .52, fadeTime = .28,
 }
 
 -- 拉屎翼龙：覆盖整个可视战场，但按行列错峰落下，不瞬间铺满。

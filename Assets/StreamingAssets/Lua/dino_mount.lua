@@ -49,14 +49,16 @@ local function applyMount(key, P)
         P.onShield = nil
     end
     -- 甲龙被动（不耗次数）：甩尾拍飞追上来的追逐暴龙、弹开驰龙羽毛子弹。
-    -- 钩子在 dino_dinos 的接触/命中点被调用，返回 true 表示已化解。
+    -- 追击接触时返回甩尾方向，暴龙向同侧摔倒。
     if d.passive == "tailguard" then
         P.onChaseCatch = function(e)
+            local side = e.x >= P.x and 1 or -1
+            P.swat = { side = side, time = 0, from = P.windup }
             Dino.kills = Dino.kills + 1
             fx.event("impact", e.x, e.y, 1.2)
             fx.shake(.2, .25)
             fx.sound(Config.juice.hurtSound, .6)
-            return true
+            return side
         end
         P.onBullet = function(s)
             fx.event("sparkle", s.x, s.y, .6)
