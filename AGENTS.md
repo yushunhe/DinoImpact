@@ -1,5 +1,7 @@
 # Repository Guidelines
 
+Use the [shared development workflow](docs/development-workflow.md) for machine setup, tool selection, testing, and release checks. It applies to Codex, Claude Code, and local development.
+
 ## Project Structure & Module Organization
 
 DinoImpact is a Unity 2022.3.62f3 game. Open `Assets/Scenes/DinoImpact.unity`; gameplay rules live in Lua under `Assets/StreamingAssets/Lua/`, while the C# layer in `Assets/SurfImpact/Scripts/` bridges Unity rendering, input, UI, audio, and Lua execution. Start with `main.lua` → `dino_game.lua`; active modules are `main.lua`, `dino_*.lua`, `input.lua`, `util.lua`, and `fx.lua`. Keep tunable values in `dino_config.lua` and static entity data in `dino_data.lua`. The other non-prefixed Lua files are legacy Surf code.

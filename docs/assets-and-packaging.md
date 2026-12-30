@@ -124,7 +124,7 @@ Compress-Archive -Path Builds/WebGL/* -DestinationPath DinoImpact_WebGL.zip
 - 命名：`DinoImpact_<平台>_<YYYYMMDD>[_<素材版本>].zip`，例如 `DinoImpact_Win64_20261116_gemini.zip`。
 - exe 未签名，对方首次运行会遇到 SmartScreen 提示；分发时说明。
 - itch.io：WebGL 包直接上传 zip，提交页勾 **Playable in browser**；PC 包按平台上传。
-- 详细踩坑（绿屏、着色器剥离、Windows 模块安装）见 `docs/green-screen-fix.md` 和 `CLAUDE.md` 的「打包分发」节。
+- 编辑器和构建模块见[统一开发流程](development-workflow.md)。绿屏和着色器剥离见[打包排障](green-screen-fix.md)。
 
 ## 4. 常见问题
 
