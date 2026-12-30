@@ -35,7 +35,9 @@ local P = {
     invulnT = 0, stunned = false,
     lightningT = 0, confuseT = 0, turnStarT = 0,
     airborneT = 0, airMax = 0, flyT = 0, flyMax = 0,
-    chargeT = 0, boostSkillT = 0, boostSkillMul = 1, pushT = 0,
+    chargeT = 0, chargeMul = nil,   -- chargeMul：三角龙冲刺单独倍率（nil=默认冲锋）
+    guardT = 0,                     -- 甲龙 guard：减速无敌
+    boostSkillT = 0, boostSkillMul = 1, pushT = 0,
     effectCd = 0,
     blockT = 0,           -- 在树/小树林里缓慢无敌移动（track 每帧续）
 
@@ -69,11 +71,12 @@ local function currentSpeed()
     if P.braking then return 0 end   -- 1113 反馈：S 停止前进
     local mul = P.mountMul
     if P.flyT <= 0 and P.airborneT <= 0 and P.chargeT <= 0 and P.boostSkillT <= 0
-        and World.onPond(P.x, P.y) then mul = mul * E.pondMul end
+        and P.guardT <= 0 and World.onPond(P.x, P.y) then mul = mul * E.pondMul end
     if P.lightningT > 0 then mul = mul * Config.lightning.mul end
     if P.boostSkillT > 0 then mul = mul * P.boostSkillMul end
     if P.flyT > 0 then mul = mul * Config.skills.flySpeedMul end
-    if P.chargeT > 0 then mul = mul * Config.skills.chargeSpeedMul end
+    if P.chargeT > 0 then mul = mul * (P.chargeMul or Config.skills.chargeSpeedMul) end
+    if P.guardT > 0 then mul = mul * Config.skills.guardSpeedMul end
     if P.pushT > 0 then mul = mul * E.jumpPush end
     if P.blockT > 0 then mul = mul * R.treeSlow end
     return math.min(R.speedLimit, cruise() * mul)
@@ -277,7 +280,8 @@ function P.reset()
     P.deathReason = nil
     P.invulnT, P.stunned = 0, false
     P.lightningT, P.confuseT, P.turnStarT = 0, 0, 0
-    P.airborneT, P.airMax, P.flyT, P.flyMax, P.chargeT = 0, 0, 0, 0, 0
+    P.airborneT, P.airMax, P.flyT, P.flyMax, P.chargeT, P.guardT = 0, 0, 0, 0, 0, 0
+    P.chargeMul = nil
     P.boostSkillT, P.boostSkillMul, P.pushT = 0, 1, 0
     P.blockT = 0
     P.effectCd = 0
@@ -287,6 +291,7 @@ function P.reset()
     P.animT, P.frame = 0, 0
     P.spriteName = nil
     P.onShield = nil
+    P.onChaseCatch, P.onBullet = nil, nil   -- 甲龙被动钩子（dino_mount 安装）
 
     P.clear()
     P.id = Host.entity.new(P.spriteSet.idle, P.x, P.y, 0)
@@ -300,7 +305,7 @@ function P.reset()
 end
 
 function P.setMountSprites(set)
-    P.chargeT = 0
+    P.chargeT, P.guardT = 0, 0
     clearChargeImpact()
     P.spriteSet = set
     -- Keep the current saddle angle through a swap, discard the old body bend.
@@ -355,10 +360,11 @@ end
 
 -- ------------------------------------------------------------------ damage
 -- Returns "died", "hurt" or "blocked". Lethal sources (T-Rex bite, sauropod
--- stomp) can bypass the protection from jumping, flying and charging.
+-- stomp) can bypass the protection from jumping, flying, charging and guarding.
 function P:hurt(lethal, reason)
     if not P.alive then return "blocked" end
-    if not lethal and (P.invulnT > 0 or P.airborneT > 0 or P.flyT > 0 or P.chargeT > 0) then
+    if not lethal and (P.invulnT > 0 or P.airborneT > 0 or P.flyT > 0 or P.chargeT > 0
+        or P.guardT > 0) then
         return "blocked"
     end
     -- 鸭嘴龙的崽挡刀（hook installed by dino_mount）：
@@ -392,8 +398,8 @@ end
 
 -- ------------------------------------------------------------------ effects
 local function canEffect()
-    -- 三角龙/甲龙冲锋、似鸟龙加速期间"不受非阻拦型障碍物影响"（1.2.7）
-    if P.chargeT > 0 or P.boostSkillT > 0 then return false end
+    -- 三角龙冲刺、甲龙 guard、似鸟龙加速期间"不受非阻拦型障碍物影响"（1.2.7）
+    if P.chargeT > 0 or P.guardT > 0 or P.boostSkillT > 0 then return false end
     return P.effectCd <= 0 and P.airborneT <= 0 and P.flyT <= 0
 end
 
@@ -417,8 +423,13 @@ function P:fly(dur)
     P.flyMax = dur
 end
 
-function P:charge(dur)
+function P:charge(dur, mul)
     P.chargeT = dur
+    P.chargeMul = mul
+end
+
+function P:guard(dur)
+    P.guardT = dur
 end
 
 function P:boostSkill(dur, mul)
@@ -519,6 +530,7 @@ function P.update(dt)
     P.airborneT = dec(P.airborneT)
     P.flyT = dec(P.flyT)
     P.chargeT = dec(P.chargeT)
+    P.guardT = dec(P.guardT)
     P.boostSkillT = dec(P.boostSkillT)
     P.pushT = dec(P.pushT)
     P.blockT = dec(P.blockT)

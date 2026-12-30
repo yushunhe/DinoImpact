@@ -82,7 +82,8 @@ C.effects = {
 C.lightning = { radius = .85, dur = 1.9, mul = 1.75 }
 
 C.skills = { flySpeedMul = C.effects.jumpPush }
-C.skills.chargeSpeedMul = 1 + (C.skills.flySpeedMul - 1) * .5
+C.skills.chargeSpeedMul = 1 + (C.skills.flySpeedMul - 1) * .5   -- 冲锋的默认倍率（三角龙有单独的 chargeMul）
+C.skills.guardSpeedMul = .5                                        -- 甲龙 guard：减速无敌
 
 C.para = {
     strafeMul = .32,
@@ -280,8 +281,11 @@ C.groveField = {
 -- 换乘判定：睡觉恐龙可被射杀，撞到本体受伤；
 -- 进入 range 即出绳索提示，按 K 就能换（不看朝向）。
 C.mount = {
-    staminaSeconds = 30,
-    warningSeconds = 8,
+    -- 速度四档（快→慢）：T1 似鸟龙 / T2 驰龙、暴龙 / T3 鸭嘴龙、三角龙、甲龙 / T4 翼龙
+    speedTiers   = { 1.08, 1.00, .92, .85 },
+    -- 耐力四档（高→低）：T1 三角龙、甲龙 / T2 鸭嘴龙、似鸟龙 / T3 暴龙、驰龙 / T4 翼龙
+    staminaTiers = { 40, 30, 22, 18 },   -- 翼龙飞行期间不耗耐力
+    warningFrac  = .25,   -- 剩余耐力低于上限的这个比例时报警（换乘回满）
     groundScale = 1.08,
     flightScale = 1.4,
     referenceHeight = 4.5,  -- world height at which the ring uses the base range

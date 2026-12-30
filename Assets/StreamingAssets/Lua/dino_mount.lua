@@ -12,7 +12,7 @@ local U = require("util")
 local fx = require("fx")
 
 local M = {
-    current = { key = "comps", uses = 1, stamina = Config.mount.staminaSeconds },
+    current = { key = "comps", uses = 1, stamina = Data.mounts.comps.staminaSeconds },
     mountCount = 0,
     prompt = nil,        -- sleeping dino currently mountable (UI reads this)
     strays = {},         -- abandoned dinosaurs, left in place
@@ -25,12 +25,12 @@ local function info() return Data.mounts[M.current.key] end
 function M.info()
     local d = info()
     return { key = M.current.key, label = d.label, uses = M.current.uses, usesMax = d.uses,
-        stamina = M.current.stamina, staminaMax = Config.mount.staminaSeconds }
+        stamina = M.current.stamina, staminaMax = d.staminaSeconds }
 end
 
 local function applyMount(key, P)
     local d = Data.mounts[key]
-    M.current = { key = key, uses = d.uses, stamina = Config.mount.staminaSeconds }
+    M.current = { key = key, uses = d.uses, stamina = d.staminaSeconds }
     P.mountMul = d.speedMul
     P.setMountSprites(d)
     -- 鸭嘴龙：崽替玩家挡刀（1.2.7 护盾），"次数"即崽数
@@ -47,6 +47,23 @@ local function applyMount(key, P)
         end
     else
         P.onShield = nil
+    end
+    -- 甲龙被动（不耗次数）：甩尾拍飞追上来的追逐暴龙、弹开驰龙羽毛子弹。
+    -- 钩子在 dino_dinos 的接触/命中点被调用，返回 true 表示已化解。
+    if d.passive == "tailguard" then
+        P.onChaseCatch = function(e)
+            Dino.kills = Dino.kills + 1
+            fx.event("impact", e.x, e.y, 1.2)
+            fx.shake(.2, .25)
+            fx.sound(Config.juice.hurtSound, .6)
+            return true
+        end
+        P.onBullet = function(s)
+            fx.event("sparkle", s.x, s.y, .6)
+            return true
+        end
+    else
+        P.onChaseCatch, P.onBullet = nil, nil
     end
 end
 
@@ -80,8 +97,14 @@ function M.useSkill(P)
     if d.active == "boost" then
         P:boostSkill(d.boostDur, d.boostMul)
         fx.event("boost", P.x, P.y, 1)
-    elseif d.active == "charge" then
-        P:charge(d.chargeDur)
+    elseif d.active == "dash" then
+        -- 三角龙冲刺：沿用冲锋机制，单独倍率（比似鸟龙加速慢）
+        P:charge(d.chargeDur, d.chargeMul)
+        fx.shake(.12, .2)
+    elseif d.active == "guard" then
+        -- 甲龙：减速无敌
+        P:guard(d.guardDur)
+        fx.event("impact", P.x, P.y, .8)
         fx.shake(.12, .2)
     elseif d.active == "jump" then
         P:airborne(d.jumpDur, true)
@@ -98,7 +121,8 @@ end
 local function skillRunning(P)
     local d = info()
     if d.active == "boost" then return P.boostSkillT > 0 end
-    if d.active == "charge" then return P.chargeT > 0 end
+    if d.active == "dash" then return P.chargeT > 0 end
+    if d.active == "guard" then return P.guardT > 0 end
     if d.active == "jump" then return P.airborneT > 0 end
     if d.active == "fly" then return P.flyT > 0 end
     return d.passive == "shield" and P.invulnT > 0
@@ -266,13 +290,16 @@ function M.update(dt, P, T, takeMount, skill)
 
     if not P.alive then return end
     if M.current == previous then
-        -- Active play time includes braking, hit stun and all skills.
-        previous.stamina = previous.stamina - dt
-        if previous.stamina <= 1e-7 then
-            previous.stamina = 0
-            P.alive = false
-            P.deathReason = "Your mount ran out of stamina."
-            return
+        -- Active play time includes braking, hit stun and all skills;
+        -- only the pteranodon's flight is free (stamina holds while airborne).
+        if P.flyT <= 0 then
+            previous.stamina = previous.stamina - dt
+            if previous.stamina <= 1e-7 then
+                previous.stamina = 0
+                P.alive = false
+                P.deathReason = "Your mount ran out of stamina."
+                return
+            end
         end
     end
 

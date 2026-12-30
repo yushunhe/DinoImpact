@@ -186,10 +186,13 @@ D.enemyWeights = {
 -- 1.2.7 + 1113 反馈：睡觉恐龙可用 K 换乘、可被弓箭射杀（def 同 1.2.6 对应
 -- 物种）、会被追逐暴龙一口吞掉。Space 发动技能；uses 由能量果实/换乘重置。
 D.starters = { "comps", "trike", "ankylo", "dein", "trex", "pter", "para" }
+-- 速度/耐力按四档取值（Config.mount.speedTiers / staminaTiers），同档数值相同。
+local speedTiers, staminaTiers = Config.mount.speedTiers, Config.mount.staminaTiers
 
 D.mounts = {
     comps = {
-        label = "ORNITHOMIMUS", speedMul = 1.00, uses = 1, def = 1,
+        label = "ORNITHOMIMUS", speedMul = speedTiers[1], staminaSeconds = staminaTiers[2],
+        uses = 1, def = 1,
         skillName = "Quick Sprint",
         summary = "Run at %sx speed for %s seconds.\nAim for an open lane before\nyou hit the gas.",
         riderSeat = .54, artistPose = true,
@@ -201,31 +204,36 @@ D.mounts = {
         boostMul = 2.2, boostDur = 2.5,     -- 1113：持续加长（配特效见 player）
     },
     trike = {
-        label = "TRICERATOPS", speedMul = .92, uses = 1, def = 2,
-        skillName = "Horn Charge",
-        summary = "Charge for %s seconds. Smash\nrocks and logs with your horns\nand pass straight through trees.",
+        label = "TRICERATOPS", speedMul = speedTiers[3], staminaSeconds = staminaTiers[1],
+        uses = 2, def = 2,
+        skillName = "Horn Dash",
+        summary = "Dash at %sx speed for %s seconds.\nSmash rocks and logs with your horns\nand pass straight through trees.",
         riderSeat = .30, artistPose = true,
-        active = "charge", passive = nil,
+        -- 加速冲刺沿用冲锋机制（撞碎岩石/木头、撞飞可击杀敌龙、免非致死伤害），
+        -- 但比似鸟龙加速（2.2x）慢，比原冲锋（1.225x）快。
+        active = "dash", passive = nil,
         chargeHead = 1.55,
         bend = { neck = .048, tail = .055 },
         run = trikeRun,
         idle = "mount_trike_run0", sleep = "mount_trike_sleep",
-        chargeDur = 3.5,                    -- 1113：持续加长
+        chargeMul = 1.7, chargeDur = 3.5,
     },
     ankylo = {
-        label = "ANKYLOSAURUS", speedMul = .88, uses = 1, def = 3,
-        skillName = "Armored Rush",
-        summary = "Charge for %s seconds. Break\nrocks and logs while your armor\nblocks ordinary hits.",
+        label = "ANKYLOSAURUS", speedMul = speedTiers[3], staminaSeconds = staminaTiers[1],
+        uses = 1, def = 3,
+        skillName = "Armored Guard",
+        summary = "Brace for %s seconds. Slow down\nand shrug off ordinary hits.\nTail swats T-Rex and feathers.",
         riderSeat = .59, artistPose = true,
-        active = "charge", passive = nil,
-        chargeHead = 1.38,
+        -- 主动：减速无敌（不撞碎任何东西）。被动：甩尾拍飞追逐暴龙、弹开驰龙羽毛。
+        active = "guard", passive = "tailguard",
         bend = { neck = .036, tail = .095 },
         run = ankyloRun,
         idle = "mount_ankylo_run0", sleep = "mount_ankylo_sleep",
-        chargeDur = 3.5,                    -- 1113：持续加长
+        guardDur = 3.5,
     },
     trex = {
-        label = "T-REX HATCHLING", speedMul = 1.00, uses = 5, def = 3,
+        label = "T-REX HATCHLING", speedMul = speedTiers[2], staminaSeconds = staminaTiers[3],
+        uses = 5, def = 3,
         skillName = "Predator Leap",
         summary = "Leap over danger for %s seconds.\nYour hatchling also eats nearby\nprey automatically.",
         riderSeat = .27, artistPose = true,
@@ -236,7 +244,8 @@ D.mounts = {
         jumpDur = .7, devourR = 1.7,
     },
     dein = {
-        label = "DEINONYCHUS", speedMul = 1.08, uses = 5, def = 1,
+        label = "DEINONYCHUS", speedMul = speedTiers[2], staminaSeconds = staminaTiers[3],
+        uses = 5, def = 1,
         skillName = "Feather Leap",
         summary = "Leap over danger for %s seconds.\nPress J to fire three feathers\nin a fan instead of one arrow.",
         riderSeat = .70, artistPose = true,
@@ -248,7 +257,8 @@ D.mounts = {
         jumpDur = .7,
     },
     para = {
-        label = "PARASAUROLOPHUS", speedMul = .95, uses = 2, def = 2,
+        label = "PARASAUROLOPHUS", speedMul = speedTiers[3], staminaSeconds = staminaTiers[2],
+        uses = 2, def = 2,
         skillName = "Family Guard",
         summary = "Each hatchling takes one hit\nfor you. You still stop on impact.\nSteer to start running again.",
         riderSeat = .40, artistPose = true, visualScale = Config.mount.paraAdultScale,
@@ -257,7 +267,8 @@ D.mounts = {
         idle = paraRun[1], sleep = "mount_para_sleep",
     },
     pter = {
-        label = "PTERANODON", speedMul = 1.05, uses = 1, def = 1,
+        label = "PTERANODON", speedMul = speedTiers[4], staminaSeconds = staminaTiers[4],
+        uses = 1, def = 1,
         skillName = "Take Flight",
         summary = "Fly over ground hazards for\n%s seconds. Line up a clear path\nbefore you land.",
         riderSeat = .32, artistPose = true,

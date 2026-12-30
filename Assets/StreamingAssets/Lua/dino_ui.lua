@@ -445,10 +445,11 @@ local controls = table.concat({
     keyHint("J", "SHOOT"), keyHint("K", "MOUNT"),
 }, "   ")
 
-local function updateStamina(seconds)
+local function updateStamina(seconds, max)
     local remaining = math.ceil(seconds - 1e-7)
-    local low = remaining <= Config.mount.warningSeconds
-    Host.ui.setBar("hud_stamina", seconds / Config.mount.staminaSeconds)
+    -- 低耐力阈值按当前坐骑上限的比例算（四档耐力各有各的报警点）
+    local low = remaining <= max * Config.mount.warningFrac
+    Host.ui.setBar("hud_stamina", seconds / max)
     if UI.cache.staminaSeconds ~= remaining then
         UI.cache.staminaSeconds = remaining
         setText("hud_stamina_time", remaining .. "s")
@@ -490,7 +491,7 @@ function UI.updateHud(P, Mount)
     end
     if Mount then
         local info = Mount.current
-        local low = updateStamina(info.stamina)
+        local low = updateStamina(info.stamina, Data.mounts[info.key].staminaSeconds)
         if UI.cache.mount ~= info.key then
             Host.ui.setIcon("hud_mount", "Hud/emblem_" .. info.key)
             if UI.cache.mount then

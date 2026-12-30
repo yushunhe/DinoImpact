@@ -105,7 +105,7 @@ do
     step(run.frameTime * (#run - 1))
     check(icons.pick_run == run[1], "preview loops through the complete stride")
     steps(650, .05)
-    check(Game.state == "selecting" and P.distance == 0 and M.current.stamina == Config.mount.staminaSeconds,
+    check(Game.state == "selecting" and P.distance == 0 and M.current.stamina == Data.mounts.comps.staminaSeconds,
         "browsing longer than the stamina limit costs no time or distance")
     step(.01, { up = true })
     check(icons.pick_run == Data.mounts.para.run[1] and texts.pick_trigger:find("PASSIVE"),
@@ -139,8 +139,11 @@ do
         check(Game.state == "playing" and not visible.pick_run and not visible.pick_marker
             and not visible.pick_field and P.spriteSet == d and P.mountMul == d.speedMul
             and icons.hud_mount == "Hud/emblem_" .. key and M.current.uses == d.uses and M.mountCount == 0
-            and M.current.stamina == Config.mount.staminaSeconds and P.distance == 0,
+            and M.current.stamina == d.staminaSeconds and P.distance == 0,
             key .. " starts with full stamina, correct skills and zero swaps")
+        check(texts.pick_speed == math.floor(d.speedMul * 100 + .5) .. "%"
+            and texts.pick_stamina == d.staminaSeconds .. " s",
+            key .. " selection screen shows its speed tier and stamina tier")
         if key == "dein" then
             check(icons.hud_quiver == "Hud/blue_arrows_3", "starting on Deinonychus equips feathers")
         elseif key == "para" then
@@ -404,13 +407,14 @@ do
     local run = Data.mounts.comps.run
     P.blockT = .2
     step(run.frameTime)
-    check(P.spriteName == run[1] and math.abs(P.animT - run.frameTime * Config.run.treeSlow) < .0001,
+    check(P.spriteName == run[1]
+        and math.abs(P.animT - run.frameTime * Config.run.treeSlow * P.mountMul) < .0001,
         "a slowed rider holds the planted foot longer")
     P.blockT = 0
     P:collectLightning()
     P:boostSkill(1, Data.mounts.comps.boostMul)
     step(run.frameTime)
-    local expected = run.frameTime * (Config.run.treeSlow + Config.player.compsCadenceMax - 1)
+    local expected = run.frameTime * (Config.run.treeSlow * P.mountMul + Config.player.compsCadenceMax - 1)
     check(P.speed() > Config.run.speed0 * Config.player.compsCadenceMax
         and P.spriteName == run[2] and math.abs(P.animT - expected) < .0001,
         "stacking sprint and lightning caps cadence without resetting the stride")
@@ -483,13 +487,14 @@ do
         "one animal emerges from occupied grass and moves away")
     Game.debugSpawnTerrain("swamp", P.x, P.y, 8, 6)
     P.braking = false
-    check(math.abs(P.cruiseSpeed() * Config.effects.pondMul - P.speed()) < .001, "a pond slows a grounded mount")
+    local grounded = P.cruiseSpeed() * P.mountMul   -- 似鸟龙现在是最快的一档，不再是 1.0
+    check(math.abs(grounded * Config.effects.pondMul - P.speed()) < .001, "a pond slows a grounded mount")
     P.airborneT = .5
-    check(P.speed() == P.cruiseSpeed(), "jumping clears the water")
+    check(P.speed() == grounded, "jumping clears the water")
     P.airborneT, P.flyT = 0, .5
-    check(P.speed() == P.cruiseSpeed() * Config.skills.flySpeedMul, "flight ignores ponds")
+    check(P.speed() == grounded * Config.skills.flySpeedMul, "flight ignores ponds")
     P.flyT, P.x = 0, P.x + 4
-    check(P.speed() == P.cruiseSpeed(), "leaving the pond immediately restores speed")
+    check(P.speed() == grounded, "leaving the pond immediately restores speed")
 end
 io.write("grass ambush, sleeping marker, and spring crossing\n")
 startFresh()
@@ -516,7 +521,7 @@ do
     P.mountMul = Data.mounts.ankylo.speedMul
     local hp = P.hp
     steps(70, .04)
-    check(P.y > crossing.y + 5 and P.hp == hp, "the slowest mount clears both log rows on a spring")
+    check(P.y > crossing.y + 5 and P.hp == hp, "a slow mount clears both log rows on a spring")
     check(not T.spawnSpringCrossing(P.x, crossing.y + 1), "the director cannot stack overlapping courses")
 end
 startFresh()
@@ -610,7 +615,8 @@ do
     P:collectLightning()
     check(P.speed() == run.speedLimit, "sprint plus lightning respects the absolute speed limit")
     startFresh()
-    check(P.difficulty() == 0 and P.speed() == run.speed0, "retry resets difficulty and temporary boosts")
+    check(P.difficulty() == 0 and P.speed() == run.speed0 * Data.mounts.comps.speedMul,
+        "retry resets difficulty and temporary boosts")
     local sleep, fruit, spring, gate = spawn.sleepChance, spawn.fruitChance, spawn.crossingChance, spawn.lateGateChance
     spawn.sleepChance, spawn.fruitChance, spawn.crossingChance, spawn.lateGateChance = 0, 0, 0, 1
     local y = spawn.ahead - 1
@@ -664,8 +670,10 @@ do
     step(.05)
     check(bolt.dead and not Host.entity.exists(bolt.id) and P.lightningT == Config.lightning.dur,
         "an overlapping bolt is consumed immediately even during a skill and effect cooldown")
-    check(math.abs(P.speed() / P.cruiseSpeed() - sprintSpeed * Config.lightning.mul) < .001,
-        "the lightning and the active sprint multiply the current speed")
+    -- 最快一档的似鸟龙叠满加速+闪电会撞到绝对速度上限
+    check(math.abs(P.speed() / P.cruiseSpeed()
+        - math.min(sprintSpeed * Config.lightning.mul, Config.run.speedLimit / P.cruiseSpeed())) < .001,
+        "the lightning and the active sprint multiply the current speed up to the limit")
     P.lightningT = .01
     step(.05)
     check(P.lightningT == 0 and math.abs(P.speed() / P.cruiseSpeed() - sprintSpeed) < .001,
@@ -832,7 +840,8 @@ check(P.eggs == eggsBefore + 1, "eggs still collect")
 
 io.write("mount stamina and exhaustion\n")
 do
-    local full, warning = Config.mount.staminaSeconds, Config.mount.warningSeconds
+    local full = Data.mounts.comps.staminaSeconds
+    local warning = math.floor(full * Config.mount.warningFrac)   -- 低耐力阈值 = 上限 × warningFrac
     local visible, texts = host._debug.visible(), host._debug.texts()
     startFresh()
     check(M.info().stamina == full and visible.hud_stamina and visible.hud_stamina_frame
@@ -872,7 +881,7 @@ do
     step(.05, { mount = true, stop = true })
     P.stunned = true
     local shields = M.current.uses
-    steps(math.floor(full * 20) - 1, .05)
+    steps(math.floor(Data.mounts.para.staminaSeconds * 20) - 1, .05)
     check(P.alive and texts.hud_stamina_time == "1s", "hit stun drains stamina up to the final tick")
     step(.05)
     check(Game.state == "over" and not P.alive and M.current.stamina == 0
@@ -890,7 +899,14 @@ do
     step(.05, { mount = true })
     M.current.stamina = .03
     step(.05, { skill = true })
-    check(P.flyT > 0 and Game.state == "over" and M.current.stamina == 0, "flight cannot bypass exhaustion")
+    check(P.flyT > 0 and Game.state == "playing" and math.abs(M.current.stamina - .03) < 1e-6,
+        "flight holds the stamina timer instead of draining it")
+    steps(5, .05, { stop = true })
+    check(P.flyT > 0 and M.current.stamina == .03, "a long flight still costs no stamina")
+    P.flyT = .01
+    step(.05, { stop = true })
+    check(P.flyT == 0 and Game.state == "over" and M.current.stamina == 0,
+        "exhaustion resumes the moment the pteranodon lands")
 
     startFresh()
     local oldChance = Config.spawn.sleepChance
@@ -914,15 +930,21 @@ step(.05, { mount = true })
 check(M.current.key == "trike", "K swaps onto the sleeping triceratops")
 check(not host._debug.visible().hud_prompt_bg, "the prompt backdrop disappears after mounting")
 check(M.mountCount == mountsBefore + 1, "the swap counts toward the results")
-check(M.current.uses == 1, "skill charges come from the new dinosaur")
+check(M.current.uses == 2, "skill charges come from the new dinosaur")
 
 io.write("skills (1.2.7)\n")
 step(.05, { skill = true })
-check(P.chargeT > 0, "triceratops skill: charge")
-check(M.current.uses == 0, "the charge consumed the only use")
-check(host._debug.texts().hud_uses == "0", "the skill badge shows the spent charge")
+check(P.chargeT > 0, "triceratops skill: dash")
+check(M.current.uses == 1 and host._debug.texts().hud_uses == "1",
+    "the first dash leaves one of the two charges")
+step(.05, { skill = true })
+check(M.current.uses == 0 and host._debug.texts().hud_uses == "0",
+    "the second dash spends the last charge")
 step(.05, { skill = true })
 check(M.current.uses == 0, "no phantom charges")
+T.addFruit("fruit_energy", P.x, P.y)
+step(.05, { stop = true })
+check(M.current.uses == 2, "energy fruit refills the triceratops to two charges")
 
 io.write("Pteranodon folded stride, takeoff and touchdown\n")
 do
@@ -1334,10 +1356,10 @@ check(P.heading ~= hCharge, "blue mushrooms retain the instant turn during a cha
 Game.debugSpawnObstacle("mushroom", P.x, P.y); step(.05)
 check(P.confuseT == 0, "蘑菇丛在冲锋期间不生效")
 
-io.write("charge protects against hostile projectiles (1.2.7)\n")
-for _, species in ipairs({ "trike", "ankylo" }) do
+io.write("trike dash: speed, head effect, projectiles (1.2.7)\n")
+do
     startFresh()
-    Game.debugSpawnMount(species, P.x, P.y + 2.2)
+    Game.debugSpawnMount("trike", P.x, P.y + 2.2)
     step(.05, { mount = true, stop = true })
     P.invulnT = 0
     step(.05, { skill = true, right = true })
@@ -1345,26 +1367,147 @@ for _, species in ipairs({ "trike", "ankylo" }) do
     local chargeId = P.chargeId
     local impact = host._debug.entities()[chargeId]
     local speedIncrease = P.speed() / (P.cruiseSpeed() * P.mountMul) - 1
-    check(math.abs(speedIncrease - (Config.skills.flySpeedMul - 1) / 2) < .001,
-        species .. " charge adds half the flight speed bonus")
+    check(math.abs(speedIncrease - (Data.mounts.trike.chargeMul - 1)) < .001,
+        "trike dash applies its own speed multiplier")
+    check(Data.mounts.trike.chargeMul < Data.mounts.comps.boostMul
+        and Data.mounts.trike.chargeMul > Config.skills.chargeSpeedMul,
+        "the dash is slower than the ornithomimus sprint but faster than the old charge")
     check(impact and impact.kind == "charge_impact" and impact.x > P.x and impact.y > P.y
         and impact.rot[3] == host._debug.entities()[P.id].rot[3],
-        species .. " charge effect follows its head through a turn")
+        "trike dash effect follows its head through a turn")
     step(.05, { up = true, stop = true })
     local attacker = Game.debugSpawnEnemy("dein", P.x, P.y + 5)
     attacker.blocker, attacker.shooter, attacker.shootT = true, false, 0
     steps(22, .05, { stop = true })
     check(P.chargeT > 0 and P.hp == Config.run.hpStart and not P.stunned,
-        species .. " blocks a wild Deinonychus volley while charging")
+        "trike blocks a wild Deinonychus volley while dashing")
 
     P.chargeT = .01
     attacker.shootT = 0
     steps(22, .05, { stop = true })
     check(P.chargeT == 0 and P.hp == Config.run.hpStart - 1,
-        species .. " takes projectile damage after the charge ends")
-    check(not P.chargeId and not Host.entity.exists(chargeId), species .. " removes its charge effect when the skill ends")
+        "trike takes projectile damage after the dash ends")
+    check(not P.chargeId and not Host.entity.exists(chargeId), "trike removes its charge effect when the skill ends")
     P.chargeT = 1
-    check(P:hurt(true, "Lethal collision") == "died", species .. " remains vulnerable to lethal hits")
+    check(P:hurt(true, "Lethal collision") == "died", "trike remains vulnerable to lethal hits")
+end
+
+io.write("trike dash smashes rocks and knockable dinosaurs\n")
+do
+    startFresh()
+    Game.debugSpawnMount("trike", P.x, P.y + 2.2)
+    step(.05, { mount = true, stop = true })
+    P.invulnT = 0
+    step(.05, { skill = true })
+    Game.debugSpawnObstacle("rock", P.x, P.y)
+    -- 驰龙一次只生成一只（似鸟龙/三角龙随机走"一排墙"模式，只撞得到其中几只）
+    local prey = Game.debugSpawnEnemy("dein", P.x, P.y)
+    local kills = D.kills
+    step(.05, { stop = true })
+    check(P.chargeT > 0 and P.hp == Config.run.hpStart and not P.stunned, "dashing through a rock costs nothing")
+    check(#T.items == 0, "the dash smashes the rock")
+    check(D.kills == kills + 1 and #D.enemies == 0, "the dash knocks away a shootable dinosaur and scores the kill")
+end
+
+io.write("ankylosaurus guard: slow, armoured, smashes nothing\n")
+do
+    startFresh()
+    Game.debugSpawnMount("ankylo", P.x, P.y + 2.2)
+    step(.05, { mount = true, stop = true })
+    P.invulnT = 0
+    step(.05, { skill = true, right = true })
+    step(.05)
+    check(P.guardT > 0 and P.chargeT == 0 and M.current.uses == 0, "ankylosaurus skill: guard")
+    check(math.abs(P.speed() / (P.cruiseSpeed() * P.mountMul) - Config.skills.guardSpeedMul) < .001,
+        "guard slows the ankylosaurus to the guard multiplier")
+    check(not P.chargeId, "guard has no charge head effect")
+    Game.debugSpawnObstacle("mushroom", P.x, P.y); step(.05, { stop = true })
+    check(P.confuseT == 0, "mushrooms do not take effect while guarding")
+    Game.debugSpawnObstacle("rock", P.x, P.y); step(.05, { stop = true })
+    check(P.hp == Config.run.hpStart and not P.stunned, "guard blocks a rock hit")
+    local rock
+    for _, it in ipairs(T.items) do if it.class == "block" then rock = it end end
+    check(rock and not rock.dead and Host.entity.exists(rock.id), "guard does not smash the rock")
+    local prey = Game.debugSpawnEnemy("dein", P.x, P.y)
+    local kills = D.kills
+    step(.05, { stop = true })
+    check(P.hp == Config.run.hpStart and D.kills == kills and #D.enemies == 1,
+        "guard does not knock away dinosaurs; they just cannot hurt you")
+    P.guardT = .01
+    P.invulnT = 0
+    Game.debugSpawnObstacle("rock", P.x, P.y); step(.05, { stop = true })
+    check(P.guardT == 0 and P.hp == Config.run.hpStart - 1 and P.stunned, "the rock hurts once the guard ends")
+    P.guardT = 1
+    check(P:hurt(true, "Lethal collision") == "died", "ankylosaurus remains vulnerable to lethal hits")
+end
+
+io.write("ankylosaurus tail guard: swats chasers, deflects feathers\n")
+do
+    startFresh()
+    Game.debugSpawnMount("ankylo", P.x, P.y + 2.2)
+    step(.05, { mount = true, stop = true })
+    check(P.onChaseCatch ~= nil and P.onBullet ~= nil, "mounting the ankylosaurus installs its tail hooks")
+    local rex = Game.debugSpawnEnemy("trex", P.x, P.y - 1)
+    rex.y = P.y   -- 追上来了
+    local kills = D.kills
+    step(.05, { stop = true })
+    check(P.alive and P.hp == Config.run.hpStart and not P.stunned,
+        "the tail swats the chasing T-Rex instead of being eaten")
+    check(D.kills == kills + 1 and #D.enemies == 0 and not Host.entity.exists(rex.id),
+        "the swatted T-Rex is driven off and counts as a kill")
+    rex = Game.debugSpawnEnemy("trex", P.x, P.y - 1)
+    check(rex ~= nil, "a new chase can start after a swat")
+    Host.entity.kill(rex.id)
+    for i = #D.enemies, 1, -1 do
+        if D.enemies[i] == rex then table.remove(D.enemies, i) end
+    end
+
+    -- 驰龙羽毛：没开技能也弹开，不耗次数
+    local attacker = Game.debugSpawnEnemy("dein", P.x, P.y + 5)
+    attacker.blocker, attacker.shooter, attacker.shootT = true, false, 0
+    steps(22, .05, { stop = true })
+    check(P.hp == Config.run.hpStart and not P.stunned and M.current.uses == 1,
+        "wild feathers bounce off the ankylosaurus without spending the skill")
+    Host.entity.kill(attacker.id)
+    for i = #D.enemies, 1, -1 do
+        if D.enemies[i] == attacker then table.remove(D.enemies, i) end
+    end
+
+    -- 翼龙大便不是羽毛：照常受伤
+    P.invulnT = 0
+    table.insert(D.their, { kind = "poop", x = P.x, y = P.y, radius = Config.ptero.radius, t = 0,
+        id = Host.entity.new("poop", P.x, P.y, 0) })
+    step(.05, { stop = true })
+    check(P.hp == Config.run.hpStart - 1, "droppings still hurt the ankylosaurus")
+
+    -- 野生甲龙群的普通接触不在被动范围内
+    startFresh()
+    Game.debugSpawnMount("ankylo", P.x, P.y + 2.2)
+    step(.05, { mount = true, stop = true })
+    Game.debugSpawnEnemy("ankylo", P.x, P.y - 6)
+    for _, e in ipairs(D.enemies) do e.y = P.y end
+    P.invulnT = 0
+    step(.05, { stop = true })
+    check(P.hp == Config.run.hpStart - 1, "a wild ankylosaurus herd still hurts on contact")
+
+    -- 换乘：guard 结束、钩子清掉、追逐恢复即死
+    step(.05, { up = true, stop = true })
+    step(.05, { skill = true, stop = true })
+    check(P.guardT > 0, "guard is running before the swap")
+    Game.debugSpawnMount("comps", P.x, P.y + 2)
+    step(.05, { mount = true, stop = true })
+    check(M.current.key == "comps" and P.guardT == 0 and P.onChaseCatch == nil and P.onBullet == nil,
+        "swapping off the ankylosaurus ends the guard and clears the tail hooks")
+    local rex2 = Game.debugSpawnEnemy("trex", P.x, P.y - 1)
+    rex2.y = P.y
+    step(.05, { stop = true })
+    check(not P.alive and P.deathReason == "The chasing T-Rex caught you.",
+        "other mounts are still eaten by the chase")
+
+    P.onChaseCatch, P.onBullet = function() return true end, function() return true end
+    Game.onAction("retry")
+    check(P.onChaseCatch == nil and P.onBullet == nil and P.alive,
+        "restart clears stale tail hooks")
 end
 
 io.write("T-Rex only ramps while you hold one heading (1.2.6)\n")
@@ -1998,8 +2141,10 @@ Game.enterMenu()
 check(Game.state == "menu" and host._debug.visible().menu_bg == true, "cover visible again after returning to the menu")
 
 io.write("endless plain and bounded entities\n")
-startLive()
+-- Seed BEFORE startRun: the opening world is rolled with the current RNG, so
+-- seeding afterwards left this loop at the mercy of every earlier test.
 math.randomseed(7)
+startLive()
 local maxEnts, sawEnemy, sawMount, eggsTotal, farthest = 0, false, false, 0, 0
 for i = 1, 2400 do
     P.hp = 99   -- survive blocking hits so the sim keeps running
@@ -2179,7 +2324,7 @@ do
     check(loaded() and band, "a finite stretch of shallows spans all headings")
     local pool = W.debugTerrainPlan(0, first).blobs[1]
     Game.debugSetPlayer({ x = pool.x, y = pool.y, distance = pool.y })
-    check(not W.onPond(P.x, P.y) and P.speed() == P.cruiseSpeed(),
+    check(not W.onPond(P.x, P.y) and P.speed() == P.cruiseSpeed() * P.mountMul,
         "the bright shallows do not inherit deep swamp slowdown")
     local plants, behind = {}, true
     for _, item in ipairs(W.cells["0:" .. first].items) do
@@ -2251,7 +2396,7 @@ do
         Game.resume()
         check(showing(key), key .. " restores the skill glow on resume")
         local d = Data.mounts[key]
-        local duration = d.boostDur or d.chargeDur or d.jumpDur or d.flyDur
+        local duration = d.boostDur or d.chargeDur or d.guardDur or d.jumpDur or d.flyDur
         steps(math.ceil(duration / .05) + 1, .05, { stop = true })
         check(resting(), key .. " glow ends with its skill")
     end

@@ -654,6 +654,11 @@ function Dino.update(dt, P, T)
                 end
             end
             if not gone and P.alive and P.flyT <= 0 and overlaps(e, P) then
+                -- 甲龙被动：尾巴拍飞追上来的暴龙（本次追杀结束，算一次击杀）
+                if P.onChaseCatch and P.onChaseCatch(e) then
+                    removeAt(Dino.enemies, i)
+                    goto continue
+                end
                 P:hurt(true, "The chasing T-Rex caught you.")   -- 一口吞掉
             end
 
@@ -737,16 +742,13 @@ function Dino.update(dt, P, T)
             and P.airborneT <= 0 and P.flyT <= 0 then
             if overlaps(e, P) then
                 if P.chargeT > 0 and (e.def or 0) > 0 then
-                    -- 三角龙/甲龙冲锋：撞飞可击杀的恐龙
+                    -- 三角龙冲刺：撞飞可击杀的恐龙（甲龙 guard 不撞碎，只挡伤害）
                     Dino.kills = Dino.kills + 1
                     fx.event("impact", e.x, e.y, 1)
                     removeAt(Dino.enemies, i)
                     goto continue
-                elseif P.chargeT > 0 then
-                    P:hurt(false)
-                else
-                    P:hurt(false)
                 end
+                P:hurt(false)
             end
         end
 
@@ -773,7 +775,8 @@ function Dino.update(dt, P, T)
             moveEnt(s)
             dead = s.t > s.life
             if not dead and P.alive and P.airborneT <= 0 and P.flyT <= 0 and overlaps(s, P) then
-                P:hurt(false)
+                -- 甲龙被动：羽毛子弹被尾巴弹开，不掉血（子弹照样消失）
+                if not (P.onBullet and P.onBullet(s)) then P:hurt(false) end
                 dead = true
             end
         end

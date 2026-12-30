@@ -57,16 +57,18 @@ local function choose(i)
     Host.ui.setText("pick_title", d.label)
     Host.ui.setText("pick_skill", d.skillName)
     Host.ui.setText("pick_trigger", d.active and "ACTIVE   /   SPACE" or "PASSIVE")
-    local duration = d.chargeDur or d.jumpDur or d.flyDur
+    local duration = d.chargeDur or d.guardDur or d.jumpDur or d.flyDur
     local description = d.summary
     if d.boostMul then
         description = string.format(d.summary, d.boostMul, d.boostDur)
+    elseif d.chargeMul then
+        description = string.format(d.summary, d.chargeMul, d.chargeDur)
     elseif duration then
         description = string.format(d.summary, duration)
     end
     Host.ui.setText("pick_desc", description)
     Host.ui.setText("pick_speed", math.floor(d.speedMul * 100 + .5) .. "%")
-    Host.ui.setText("pick_stamina", Config.mount.staminaSeconds .. " s")
+    Host.ui.setText("pick_stamina", d.staminaSeconds .. " s")
     Host.ui.setText("pick_uses", tostring(d.uses))
 end
 
