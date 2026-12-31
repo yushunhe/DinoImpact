@@ -197,8 +197,9 @@ C.terrain = {
     fern      = { chance = .30, minFrac = .34, maxFrac = .78 },
     swamp     = { chance = .10, minFrac = .26, maxFrac = .58 },
     floodplain = {
-        firstAt = 126,  -- 预计到达湿地的里程，入口对齐到最近一行地块
-        rows = 6,       -- 直行约 108 米
+        firstAt = 270,  -- 湿地入口按跑过的里程对齐到最近一行地块
+        gapMin = 360, gapMax = 540, -- 两次入口之间的里程
+        rows = 1,       -- 直行约 18 米
         patchSize = 24,
         bankGroups = 4,
         bankPatch = { count = 3, width = 1.1, depth = .68, scale = 1.15 },
@@ -212,6 +213,9 @@ C.terrain = {
 }
 
 C.juice = {
+    chargeFrameTime = .025, -- 16 帧角尖气流
+    hoofGap = 1.05,        -- 两次扬尘之间的行进距离
+    guardHitGap = .32,     -- 持续接触时限制甲片受击反馈
     hitStop = .14,
     shake = .42,
     shakeTime = .4,

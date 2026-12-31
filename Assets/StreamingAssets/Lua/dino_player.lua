@@ -36,7 +36,7 @@ local P = {
     lightningT = 0, confuseT = 0, turnStarT = 0,
     airborneT = 0, airMax = 0, flyT = 0, flyMax = 0,
     chargeT = 0, chargeMul = nil,   -- chargeMul：三角龙冲刺单独倍率（nil=默认冲锋）
-    guardT = 0,                     -- 甲龙 guard：减速无敌
+    guardT = 0, guardHitT = 0,      -- 甲龙 guard：减速无敌
     boostSkillT = 0, boostSkillMul = 1, pushT = 0,
     effectCd = 0,
     blockT = 0,           -- 在树/小树林里缓慢无敌移动（track 每帧续）
@@ -213,12 +213,14 @@ end
 
 local function clearChargeImpact()
     if P.chargeId then Host.entity.kill(P.chargeId); P.chargeId = nil end
+    P.chargeX, P.chargeY = nil, nil
+    P.chargeFrame, P.hoofTravel = nil, 0
 end
 
-local function syncChargeImpact(mountY, tilt, scale, neck)
+local function syncChargeImpact(mountY, tilt, scale, neck, travel)
     local head = P.spriteSet.chargeHead
     if P.chargeT <= 0 or not head then
-        clearChargeImpact()
+        if P.chargeId then clearChargeImpact() end
         return
     end
     local a = -tilt * U.rad
@@ -226,12 +228,27 @@ local function syncChargeImpact(mountY, tilt, scale, neck)
     local offset = neck * head * scale / .6
     local x = P.x + math.sin(a) * head * scale + math.cos(a) * offset
     local y = mountY + math.cos(a) * head * scale - math.sin(a) * offset
+    P.chargeX, P.chargeY = x, y
     if not P.chargeId then P.chargeId = Host.entity.new("charge_impact", x, y, -.4) end
-    local pulse = 1 + math.sin(Host.time() * 24) * .07
+    local frame = math.floor((P.spriteSet.chargeDur - P.chargeT) / Config.juice.chargeFrameTime) % 16
+    if frame ~= P.chargeFrame then
+        Host.entity.setSprite(P.chargeId, "charge_impact_" .. frame)
+        P.chargeFrame = frame
+    end
+    Host.entity.setColor(P.chargeId, math.min(1, P.chargeT * 5) * (travel > 0 and 1 or .25))
     Host.entity.setPos(P.chargeId, x, y, -.4)
     Host.entity.setRot(P.chargeId, 0, 0, tilt)
-    Host.entity.setScale(P.chargeId, scale * pulse, scale * pulse, 1)
+    Host.entity.setScale(P.chargeId, scale, scale, 1)
     Host.entity.setOrder(P.chargeId, mountOrder(mountY) + 2)
+    P.hoofTravel = P.hoofTravel + travel
+    if P.hoofTravel >= Config.juice.hoofGap then
+        P.hoofTravel = P.hoofTravel % Config.juice.hoofGap
+        for side = -1, 1, 2 do
+            local dx = side * .52 * scale
+            fx.event("hoof", P.x + math.cos(a) * dx - math.sin(a) * .45,
+                mountY - math.sin(a) * dx - math.cos(a) * .45, 1)
+        end
+    end
 end
 
 local function syncRider(mountY, tilt, airScale, visible)
@@ -284,7 +301,7 @@ function P.reset()
     P.invulnT, P.stunned = 0, false
     P.lightningT, P.confuseT, P.turnStarT = 0, 0, 0
     P.airborneT, P.airMax, P.flyT, P.flyMax, P.chargeT, P.guardT = 0, 0, 0, 0, 0, 0
-    P.chargeMul = nil
+    P.chargeMul, P.guardHitT = nil, 0
     P.boostSkillT, P.boostSkillMul, P.pushT = 0, 1, 0
     P.blockT = 0
     P.effectCd = 0
@@ -309,6 +326,7 @@ end
 
 function P.setMountSprites(set)
     P.chargeT, P.guardT = 0, 0
+    P.guardHitT = 0
     clearChargeImpact()
     P.spriteSet = set
     -- Keep the current saddle angle through a swap, discard the old body bend.
@@ -367,8 +385,16 @@ end
 -- stomp) can bypass the protection from jumping, flying, charging and guarding.
 function P:hurt(lethal, reason)
     if not P.alive then return "blocked" end
-    if not lethal and (P.invulnT > 0 or P.airborneT > 0 or P.flyT > 0 or P.chargeT > 0
-        or P.guardT > 0) then
+    if not lethal and P.guardT > 0 then
+        if P.guardHitT <= 0 then
+            fx.event("deflect", P.x, P.y, .85)
+            fx.shake(.08, .11)
+            fx.sound(Config.juice.hurtSound, .45)
+        end
+        P.guardHitT = Config.juice.guardHitGap
+        return "blocked"
+    end
+    if not lethal and (P.invulnT > 0 or P.airborneT > 0 or P.flyT > 0 or P.chargeT > 0) then
         return "blocked"
     end
     -- 鸭嘴龙的崽挡刀（hook installed by dino_mount）：
@@ -497,6 +523,16 @@ local function tailGuard(dt)
     local swat = P.swat
     if swat then
         swat.time = swat.time + dt
+        -- The club crosses the pursuit line halfway through its swing.
+        local contact = c.swingTime * .5
+        if swat.time >= contact and swat.time - dt < contact then
+            local angle = P.visualAngle * U.rad
+            local back = groundScale() * .85
+            fx.event(swat.side > 0 and "club_right" or "club_left",
+                P.x - math.sin(angle) * back, P.y - math.cos(angle) * back, 1.35)
+            fx.shake(.27, .19)
+            fx.sound(Config.juice.hurtSound, .6)
+        end
         if swat.time < c.swingTime then
             return U.lerp(swat.from, swat.side, fx.ease.sine_in_out(swat.time / c.swingTime))
         end
@@ -559,6 +595,7 @@ function P.update(dt)
     P.flyT = dec(P.flyT)
     P.chargeT = dec(P.chargeT)
     P.guardT = dec(P.guardT)
+    P.guardHitT = dec(P.guardHitT)
     P.boostSkillT = dec(P.boostSkillT)
     P.pushT = dec(P.pushT)
     P.blockT = dec(P.blockT)
@@ -656,11 +693,13 @@ function P.update(dt)
         Host.entity.setOrder(P.id, mountOrder(mountY))
         Host.entity.setRot(P.id, 0, 0, tilt)
         Host.entity.setScale(P.id, scale, scale, 1)
-        if bend then Host.entity.setLean(P.id, neck, tail, wing, curl) end
+        if bend then
+            Host.entity.setLean(P.id, neck, tail, wing, curl, P.guardT)
+        end
         Host.entity.setVisible(P.id, visible)
     end
     syncRider(mountY, tilt, airScale, visible)
-    syncChargeImpact(mountY, tilt, scale, neck)
+    syncChargeImpact(mountY, tilt, scale, neck, speed * dt)
 
     cameraFollow(dt)
 end

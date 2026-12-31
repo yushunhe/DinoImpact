@@ -9,16 +9,20 @@ namespace SurfImpact
         ParticleSystem _impact;
         ParticleSystem _sparkle;
         ParticleSystem _boost;
+        ParticleSystem _dust;
+        ParticleSystem _debris;
+        ParticleSystem _sparks;
         ParticleSystem _rain;
         ParticleSystem _snow;
         Transform _weatherRoot;
         Transform _camera;
 
-        public static SurfParticles Build(Transform camera)
+        public static SurfParticles Build(Transform camera, Texture debris = null)
         {
             var go = new GameObject("Particles");
             var fx = go.AddComponent<SurfParticles>();
             fx.Init(camera);
+            if (debris != null) fx.InitGroundEffects(debris);
             return fx;
         }
 
@@ -67,6 +71,82 @@ namespace SurfImpact
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             return ps;
+        }
+
+        void InitGroundEffects(Texture debris)
+        {
+            _dust = MakeBurst("Dust", SurfMaterials.Particle, 0, 1, 0);
+            _debris = MakeBurst("Debris", SurfMaterials.Particle, 0, 1, 2.6f);
+            _sparks = MakeBurst("Glints", SurfMaterials.ParticleAdditive, 0, 1, .6f);
+            var glints = _sparks.GetComponent<ParticleSystemRenderer>();
+            glints.renderMode = ParticleSystemRenderMode.Stretch;
+            glints.velocityScale = .05f;
+            glints.lengthScale = 1.4f;
+            _dust.GetComponent<ParticleSystemRenderer>().sortingOrder = -10000;
+            var chips = _debris.GetComponent<ParticleSystemRenderer>();
+            chips.sharedMaterial.mainTexture = debris;
+            chips.sortingOrder = 1000;
+            var main = _debris.main;
+            main.startSize3D = true;
+            var growth = _dust.sizeOverLifetime;
+            growth.enabled = true;
+            growth.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.EaseInOut(0, .35f, 1, 1.6f));
+            var fade = new Gradient();
+            fade.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(.75f, .4f), new GradientAlphaKey(0, 1) });
+            foreach (var system in new[] { _dust, _debris, _sparks })
+            {
+                var color = system.colorOverLifetime;
+                color.enabled = true;
+                color.color = fade;
+            }
+        }
+
+        // Screen-plane bursts. Dust hangs near the ground while fragments tumble in arcs.
+        void GroundBurst(string kind, Vector3 pos, float scale)
+        {
+            if (_dust == null) return;
+            bool step = kind == "hoof", block = kind == "deflect", wood = kind == "splinter";
+            int swing = kind == "club_right" ? 1 : kind == "club_left" ? -1 : 0;
+            bool soil = step || kind == "stomp";
+            int count = step ? 4 : Mathf.RoundToInt(24 * scale);
+            float offset = Random.Range(0f, 6.28f);
+            for (int i = 0; i < count; i++)
+            {
+                float a = offset + Random.value * 2 * Mathf.PI;
+                // Carry the debris along the club's follow-through.
+                if (swing != 0) a = (swing > 0 ? 0 : Mathf.PI) + Random.Range(-.95f, .95f);
+                var dir = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0);
+                var ep = new ParticleSystem.EmitParams();
+                if (!block && (swing == 0 || i % 3 == 0))
+                {
+                    ep.position = pos + dir * Random.Range(0, step ? .08f : .55f) * scale;
+                    ep.velocity = dir * Random.Range(1f, step ? 2f : 5f) * scale;
+                    ep.startSize = Random.Range(.7f, 1.6f) * scale * (step ? .72f : 1);
+                    ep.startLifetime = Random.Range(.24f, .52f);
+                    ep.startColor = Color.Lerp(new Color(.52f, .32f, .17f, .58f), new Color(.93f, .79f, .55f, .7f), Random.value);
+                    _dust.Emit(ep, 1);
+                }
+                if (!soil && (block || i % 2 == 0))
+                {
+                    ep.position = pos + dir * Random.Range(.05f, .68f) * scale;
+                    ep.velocity = dir * Random.Range(3f, 15f) * scale;
+                    ep.startSize = Random.Range(.045f, .15f) * scale;
+                    ep.startLifetime = Random.Range(.11f, .28f);
+                    ep.startColor = Color.Lerp(new Color(1, .52f, .12f), new Color(1, 1, .85f), Random.value);
+                    _sparks.Emit(ep, 1);
+                }
+                if (block || (step && i > 0) || (swing != 0 && i % 2 == 0)) continue;
+                ep.position = pos + dir * Random.Range(.08f, soil ? .85f : .35f) * scale;
+                ep.velocity = dir * Random.Range(3f, soil ? 5f : 10f) * scale + Vector3.up * 3;
+                float size = Random.Range(.16f, .52f) * scale * (soil || swing != 0 ? .48f : 1);
+                ep.startSize3D = new Vector3(size, size * (wood ? .36f : .85f), size);
+                ep.rotation = Random.Range(0, 360);
+                ep.angularVelocity = Random.Range(-720f, 720f);
+                ep.startLifetime = Random.Range(.2f, .48f);
+                ep.startColor = wood || soil ? new Color(1, .65f, .38f) : new Color(.86f, .92f, 1);
+                _debris.Emit(ep, 1);
+            }
         }
 
         ParticleSystem MakeWeather(string name, bool rain)
@@ -195,6 +275,13 @@ namespace SurfImpact
                 case "impact": Impact(pos, scale); break;
                 case "sparkle": Sparkle(pos, scale); break;
                 case "boost": Boost(pos, scale); break;
+                case "hoof":
+                case "stomp":
+                case "crush":
+                case "splinter":
+                case "club_left":
+                case "club_right":
+                case "deflect": GroundBurst(kind, pos, scale); break;
                 default: Splash(pos, scale); break;
             }
         }

@@ -6,6 +6,7 @@
 -- strafe left/right for a while). Cells around the player are generated on
 -- demand and culled once they are far behind.
 local Config = require("dino_config")
+local Data = require("dino_data")
 
 local CELL = Config.terrain.cell
 local RADIUS = Config.world.decorRadius      -- cells generated around the player
@@ -13,9 +14,11 @@ local CULL = RADIUS + 1                      -- hysteresis: keep one extra ring
 
 local W = {
     cells = {},
+    wood = {},           -- painted obstacles, keyed by their terrain patch id
 }
 local centerX, centerY
 local floodplainRow
+local nextFloodplainAt = Config.terrain.floodplain.firstAt
 
 -- Each habitat mixes low plants with different silhouettes in every patch.
 local communities = {
@@ -54,7 +57,7 @@ local function cellKey(cx, cy)
 end
 
 -- --------------------------------------------------------------- terrain
--- 常规地貌参考 Assets/Art/地貌.jpg，限距湿地单独覆盖一段。
+-- 常规地貌参考 Assets/Art/地貌.jpg，偶尔插入一小段湿地。
 -- 底图由 C# 的 DinoHost 无限平铺；蕨叶/沼泽是以世界坐标盖在上面的
 -- "地块"(Host.terrain)，用更大的格子判定 + 确定性哈希，同样的坐标永远
 -- 掷出同样的地貌。每格至多一种，草地的概率 = 1 - 蕨叶 - 沼泽。
@@ -87,13 +90,16 @@ end
 -- Lock the entrance to the world when it comes into streaming range. The
 -- odometer includes sideways travel, so y alone would penalise angled runs.
 local function planFloodplain(P, cy)
-    if floodplainRow or not P.distance or cy == centerY then return end
-    local remaining = Config.terrain.floodplain.firstAt - P.distance
+    if not P.distance or cy == centerY then return end
+    local zone = Config.terrain.floodplain
+    local remaining = nextFloodplainAt - P.distance
     local angle = Config.heading.angleDeg[P.heading or 0]
     local row = math.floor((P.y + remaining * math.cos(math.rad(angle))) / CELL + .5)
     if row <= cy + LOOKAHEAD then
         -- A late turn can put the prediction inside already visible scenery.
         floodplainRow = centerY and math.max(row, centerY + LOOKAHEAD + 1) or row
+        local rng = makeRng(cellSeed(0, floodplainRow))
+        nextFloodplainAt = math.max(P.distance, nextFloodplainAt) + rng.range(zone.gapMin, zone.gapMax)
     end
 end
 
@@ -145,6 +151,25 @@ local function terrainPlan(cx, cy)
     return { kind = kind, blobs = blobs }
 end
 
+local function addWood(id, patch)
+    local shape = Data.floodplainWood[patch.variant]
+    if not shape then return end
+    local sx, sy = patch.w / 384, patch.h / 384
+    local wood = {
+        class = "block", terrain = true, radius = shape.radius * math.min(sx, sy),
+        x = patch.x + (shape.x - 192) * sx,
+        y = patch.y + (192 - shape.y) * sy,
+    }
+    if shape.endX then
+        local dx, dy = (shape.endX - shape.x) * sx, (shape.y - shape.endY) * sy
+        local length = math.sqrt(dx * dx + dy * dy)
+        wood.x, wood.y = wood.x + dx / 2, wood.y + dy / 2
+        wood.halfX, wood.halfY = math.abs(dx) / 2, math.abs(dy) / 2
+        wood.axisX, wood.axisY, wood.halfLength = dx / length, dy / length, length / 2
+    end
+    W.wood[id] = wood
+end
+
 local function spawnTerrainCell(cx, cy)
     local key = cellKey(cx, cy)
     if terrainCells[key] then return end
@@ -154,6 +179,7 @@ local function spawnTerrainCell(cx, cy)
         for i = 1, #plan.blobs do
             local b = plan.blobs[i]
             ids[#ids + 1] = Host.terrain.add(plan.kind, b.x, b.y, b.w, b.h, b.variant)
+            if plan.kind == "floodplain" then addWood(ids[i], b) end
             -- Only the main pool slows movement, not its satellite decorations.
             if i == 1 and plan.kind == "swamp" then addPond(ids[i], b.x, b.y, b.w, b.h) end
         end
@@ -173,8 +199,10 @@ end
 local function cullTerrain(pcx, pcy)
     for key, cell in pairs(terrainCells) do
         if math.abs(cell.cx - pcx) > TCULL or math.abs(cell.cy - pcy) > TCULL then
-            if cell.ids[1] then ponds[cell.ids[1]] = nil end
-            for i = 1, #cell.ids do Host.terrain.kill(cell.ids[i]) end
+            for _, id in ipairs(cell.ids) do
+                ponds[id], W.wood[id] = nil, nil
+                Host.terrain.kill(id)
+            end
             terrainCells[key] = nil
         end
     end
@@ -186,11 +214,13 @@ local function clearTerrain()
     end
     terrainCells = {}
     ponds = {}
+    W.wood = {}
 end
 
 function W.debugSpawnTerrain(kind, x, y, w, h)
     local id = Host.terrain.add(kind, x, y, w, h, 0)
     if kind == "swamp" then addPond(id, x, y, w, h) end
+    if kind == "floodplain" then addWood(id, { x = x, y = y, w = w, h = h, variant = 0 }) end
     terrainCells["debug:" .. id] = { ids = { id }, cx = math.floor(x / TC), cy = math.floor(y / TC) }
     return id
 end
@@ -306,6 +336,7 @@ function W.clear()
     clearTerrain()
     centerX, centerY = nil, nil
     floodplainRow = nil
+    nextFloodplainAt = Config.terrain.floodplain.firstAt
 end
 
 function W.reset(P)

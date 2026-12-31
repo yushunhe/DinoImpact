@@ -126,7 +126,7 @@ namespace DinoImpact
             // every sprite explicitly instead of relying on depth.
             _ground.sortingOrder = -30000;
 
-            _fx = SurfParticles.Build(_camera.transform);
+            _fx = SurfParticles.Build(_camera.transform, DinoPixelArt.Get("pebble").texture);
             _audio = SurfAudio.Build(Resources.Load<AudioClip>("Dino/DawnInFernValley"), playMusic: false);
             _audio.SetAmbient(true);
 
@@ -326,7 +326,7 @@ namespace DinoImpact
             entity.Set("setLean", Fn((s, a) =>
             {
                 var e = Get(IntArg(a, 0));
-                if (e?.sprite != null) SetLean(e.sprite, FArg(a, 1), FArg(a, 2), FArg(a, 3), FArg(a, 4));
+                if (e?.sprite != null) SetLean(e.sprite, FArg(a, 1), FArg(a, 2), FArg(a, 3), FArg(a, 4), FArg(a, 5));
                 return DynValue.Nil;
             }));
             // harmless compatibility methods for older scripting snippets
@@ -672,9 +672,9 @@ namespace DinoImpact
             return id;
         }
 
-        void SetLean(SpriteRenderer renderer, float neck, float tail, float wing, float curl)
+        void SetLean(SpriteRenderer renderer, float neck, float tail, float wing, float curl, float guard)
         {
-            if (neck == 0 && tail == 0 && wing == 0 && curl == 0)
+            if (neck == 0 && tail == 0 && wing == 0 && curl == 0 && guard == 0)
             {
                 if (renderer.sharedMaterial == _bendMaterial)
                 {
@@ -691,7 +691,7 @@ namespace DinoImpact
             Vector3 right = renderer.transform.TransformVector(Vector3.right * (rect.height / sprite.pixelsPerUnit));
             _bendProperties.SetTexture("_MainTex", sprite.texture);
             _bendProperties.SetVector("_DinoBend", new Vector4(right.x, right.y, neck, tail));
-            _bendProperties.SetVector("_DinoPose", new Vector4(rect.width / rect.height, wing, curl, 0));
+            _bendProperties.SetVector("_DinoPose", new Vector4(rect.width / rect.height, wing, curl, guard));
             renderer.sharedMaterial = _bendMaterial;
             renderer.SetPropertyBlock(_bendProperties);
         }

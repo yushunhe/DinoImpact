@@ -147,7 +147,19 @@ local function insideGrove(field, x, y)
     return false
 end
 
+-- Painted wood shares the terrain's lifetime and has no Host.entity sprite.
+function T.woodAt(x, y, radius)
+    local deepest, depth = nil, 0
+    for _, wood in pairs(World.wood) do
+        local ix, iy = T.closestPoint(wood, x, y)
+        local overlap = (wood.radius + radius) ^ 2 - U.dist2(ix, iy, x, y)
+        if overlap > depth then deepest, depth = wood, overlap end
+    end
+    return deepest, depth
+end
+
 function T.isBlocked(x, y)
+    if T.woodAt(x, y, Config.player.radius) then return true end
     for _, field in ipairs(T.fields) do
         if insideGrove(field, x, y) then return true end
     end
@@ -180,6 +192,9 @@ function T.spawnGroveField(cx, y)
         field.depth = math.max(field.depth, crown.hitY + crown.radius + .65 - y)
     end
     -- Validate the footprint before spawning any part of the grove.
+    for _, crown in ipairs(field.crowns) do
+        if T.woodAt(crown.x, crown.hitY, crown.radius) then return end
+    end
     for _, zone in ipairs(T.crossings) do
         for _, crown in ipairs(field.crowns) do
             if math.abs(crown.x - zone.x) < S.crossingHalfWidth + crown.radius
@@ -268,12 +283,20 @@ local function spawnEggRow(P, y)
     end
 end
 
+-- Reserve a straight approach and exit for fruit and marked gates.
+local function laneBlocked(x, y)
+    for _, wood in pairs(World.wood) do
+        if blocksFruitLane(wood, x, y) then return true end
+    end
+    for _, it in ipairs(T.items) do
+        if not it.dead and (it.class == "block" or it.mount) and blocksFruitLane(it, x, y) then return true end
+    end
+    return false
+end
+
 local function spawnFruitRow(cx, y)
     local x = cx + (math.random() * 2 - 1) * 3.5
-    -- Leave room to approach and leave, including when a grove is nearby.
-    for _, it in ipairs(T.items) do
-        if not it.dead and (it.class == "block" or it.mount) and blocksFruitLane(it, x, y) then return end
-    end
+    if laneBlocked(x, y) then return end
     if not T.addFruit(U.chance(.55) and "fruit_energy" or "fruit_life", x, y) then return end
     local side = U.chance(.5) and 1 or -1
     for _, node in ipairs(U.choice(Data.fruitLayouts)) do
@@ -321,10 +344,16 @@ end
 
 function T.spawnSpringCrossing(x, y)
     -- Reserve the launch lane and landing area before placing either row.
-    for _, it in ipairs(T.items) do
-        if not it.dead and math.abs(it.x - x) < S.crossingHalfWidth + it.radius + (it.halfX or 0)
+    local function inCrossing(it)
+        return math.abs(it.x - x) < S.crossingHalfWidth + it.radius + (it.halfX or 0)
             and (it.hitY or it.y) > y - S.crossingNear - it.radius - (it.halfY or 0)
-            and (it.hitY or it.y) < y + S.crossingFar + it.radius + (it.halfY or 0) then return end
+            and (it.hitY or it.y) < y + S.crossingFar + it.radius + (it.halfY or 0)
+    end
+    for _, wood in pairs(World.wood) do
+        if inCrossing(wood) then return end
+    end
+    for _, it in ipairs(T.items) do
+        if not it.dead and inCrossing(it) then return end
     end
     for _, dx in ipairs({ -8, -4, 0, 4, 8 }) do
         for _, dy in ipairs({ -1, 1.8, 3.5, 5 }) do
@@ -367,9 +396,7 @@ local function spawnGate(cx, y)
     local layout = U.choice(Data.gateLayouts)
     local side = U.chance(.5) and -1 or 1
     local lane = cx + side * layout.lane
-    for _, it in ipairs(T.items) do
-        if not it.dead and (it.mount or it.class == "block") and blocksFruitLane(it, lane, y) then return end
-    end
+    if laneBlocked(lane, y) then return end
     for i = -1, 1 do
         if T.isBlocked(lane, y + i * 1.65) then return end
     end
@@ -493,10 +520,12 @@ local function hitObstacle(it, P)
         if P.airborneT > 0 or P.flyT > 0 then return end
         if P.chargeT > 0 then
             -- 三角龙/甲龙技能：撞飞普通阻拦型障碍。
-            -- 树和小树林永远不消失，冲锋也只能穿过去。
-            if isTreeBlock(it) then return end
+            -- 树、小树林和画在湿地上的木头不会消失，冲锋可以穿过。
+            if isTreeBlock(it) or it.terrain then return end
             it.dead = true
-            fx.event("impact", it.x, it.y, 1)
+            local x, y = T.closestPoint(it, P.chargeX or P.x, P.chargeY or P.y)
+            fx.event(it.halfLength and "splinter" or "crush", x, y, 1)
+            fx.shake(.17, .13)
             fx.sound(Config.juice.hurtSound, .4)
             return
         end
@@ -593,7 +622,7 @@ function T.update(dt, P)
         if zone.y + S.crossingFar < cull or math.abs(zone.x - P.x) > cullX then table.remove(T.crossings, j) end
     end
     local i = 1
-    local deepest, deepestOver = nil, 0
+    local deepest, deepestOver = T.woodAt(P.x, P.y, P.radius)
     local treeOverlap = false
     local canCollect = P.alive and P.flyT <= 0
     while i <= #T.items do
@@ -612,6 +641,11 @@ function T.update(dt, P)
             end
             local ix, iy = T.closestPoint(it, P.x, P.y)
             local dist2 = U.dist2(P.x, P.y, ix, iy)
+            -- Breakable props meet the charging horns before they reach the saddle.
+            if P.chargeX and it.class == "block" and not isTreeBlock(it) then
+                local hx, hy = T.closestPoint(it, P.chargeX, P.chargeY)
+                dist2 = math.min(dist2, U.dist2(P.chargeX, P.chargeY, hx, hy))
+            end
             local overlap = dist2 < (P.radius + it.radius) ^ 2
             if it.depth then
                 overlap = ((P.x - ix) / (it.radius + P.radius)) ^ 2

@@ -1392,6 +1392,56 @@ do
     check(P:hurt(true, "Lethal collision") == "died", "trike remains vulnerable to lethal hits")
 end
 
+io.write("dash debris and armor impact feedback\n")
+do
+    local events, emit, lean = {}, host.fx.event, host.entity.setLean
+    local guard
+    host.fx.event = function(kind) events[kind] = (events[kind] or 0) + 1 end
+    host.entity.setLean = function(id, neck, tail, wing, curl, armor)
+        if id == P.id then guard = armor end
+        lean(id, neck, tail, wing, curl, armor)
+    end
+    startFresh()
+    Game.debugSpawnMount("trike", P.x, P.y + 2.2)
+    step(.05, { mount = true, stop = true })
+    step(.05, { skill = true })
+    step(.05)
+    local wake = host._debug.entities()[P.chargeId]
+    local frame = wake.sprite
+    steps(2, .05)
+    check(events.stomp == 1 and events.hoof == 2 and frame ~= wake.sprite,
+        "a dash kicks up paired footfalls and animates the horn wake")
+    local rock = Game.debugSpawnObstacle("rock", P.chargeX, P.chargeY)
+    step(.05, { stop = true })
+    check(rock.dead and rock.y > P.y + 2, "rocks shatter on the horns before reaching the saddle")
+    Game.debugSpawnObstacle("log_h", P.x, P.y)
+    step(.05, { stop = true })
+    check(events.hoof == 2 and events.crush == 1 and events.splinter == 1,
+        "braking stops the dust trail while rock and timber break into distinct debris")
+    startFresh()
+    Game.debugSpawnMount("ankylo", P.x, P.y + 2.2)
+    step(.05, { mount = true, stop = true })
+    step(.05, { skill = true, stop = true })
+    for i = 1, 12 do
+        step(.05, { stop = true })
+        P:hurt(false)
+    end
+    check(guard == P.guardT and guard > 0 and events.deflect == 1,
+        "armor shines during guard and sustained contact produces one impact")
+    steps(8, .05, { stop = true })
+    P:hurt(false)
+    P.guardT = .01
+    step(.05, { stop = true })
+    check(events.deflect == 2 and guard == 0, "a fresh impact can deflect again and guard light expires")
+    for _, side in ipairs({ -1, 1 }) do
+        P.onChaseCatch({ x = P.x + side })
+        steps(8, .05, { stop = true })
+    end
+    check(events.club_left == 1 and events.club_right == 1,
+        "each tail swing throws fragments once in the direction of the strike")
+    host.fx.event, host.entity.setLean = emit, lean
+end
+
 io.write("trike dash smashes rocks and knockable dinosaurs\n")
 do
     startFresh()
@@ -2356,10 +2406,14 @@ do
     end
     startFresh()
     check(not loaded(), "the opening meadow is unchanged")
+    local clearOpening = true
     for row = 1, first do
         Game.debugSetPlayer({ y = row * cell, distance = row * cell })
         W.update(.05, P)
+        if row < first and isWet(0, row) then clearOpening = false end
     end
+    check(clearOpening and first * cell >= 250 and zone.rows == 1,
+        "the first floodplain is delayed and lasts just one row")
     local band = not isWet(0, first - 1) and not isWet(0, first + zone.rows)
     for row = first, first + zone.rows - 1 do
         for x = -3, 3 do band = band and isWet(x, row) end
@@ -2407,9 +2461,51 @@ do
     check(same.x == pool.x and same.y == pool.y and same.variant == pool.variant,
         "turning and reloading a bank preserves its location and artwork")
     check(bankSignature() == signature, "reloading a floodplain bank restores plant species, positions and sizes")
+
+    -- Sample the painted trunks in the original 384px artwork, independently of collision data.
+    local pools = {}
+    for cx = -2, 1 do
+        local b = W.debugTerrainPlan(cx, first).blobs[1]
+        pools[b.variant] = b
+    end
+    local function point(variant, x, y)
+        local b = pools[variant]
+        return b.x + (x - 192) * b.w / 384, b.y + (192 - y) * b.h / 384
+    end
+    local x, y = point(0, 123, 242)
+    check(T.isBlocked(point(0, 84, 252)) and T.isBlocked(point(0, 162, 232))
+        and not T.isBlocked(point(0, 162, 260)), "the fallen trunk follows the diagonal, leaving water beside it open")
+    check(not T.addEgg(x, y) and not T.isBlocked(point(1, 123, 242)),
+        "eggs avoid painted wood and clear pools have no invisible log")
+    check(not T.spawnSpringCrossing(x, y - Config.spawn.crossingFar),
+        "a spring cannot land the rider on a painted log")
+    T.nextGrove = 1e9
+    for _, sample in ipairs({ {0, 123, 242}, {2, 139, 94}, {3, 251, 121} }) do
+        local wx, wy = point(table.unpack(sample))
+        Game.debugSetPlayer({ x = wx, y = wy - .7, hp = 3, invulnT = 0, stunned = false })
+        T.update(.01, P)
+        check(P.hp == 2 and P.stunned and P.y < wy - .7,
+            "ground contact with painted wood damages and pushes back on variant " .. sample[1])
+    end
+    for _, timer in ipairs({ "airborneT", "flyT", "chargeT" }) do
+        Game.debugSetPlayer({ x = x, y = y - .5, hp = 3, invulnT = 0, stunned = false, [timer] = 1 })
+        T.update(.01, P)
+        check(P.hp == 3 and P.y == y - .5 and T.isBlocked(x, y), timer .. " passes through without erasing the log")
+        P[timer] = 0
+    end
     local exit = (first + zone.rows + 4) * cell
     W.update(.05, { x = 0, y = exit, distance = exit })
-    check(not loaded(), "all floodplain tiles unload after returning to grassland")
+    check(not loaded() and not T.isBlocked(x, y), "floodplain tiles and wood unload together")
+    local previous, gaps, spaced = first * cell, 0, true
+    for distance = exit + cell, zone.firstAt + 2 * zone.gapMax + cell, cell do
+        W.update(.05, { x = 0, y = distance, distance = distance })
+        if isWet(0, math.floor(distance / cell)) then
+            local gap = distance - previous
+            spaced = spaced and gap >= zone.gapMin - cell and gap <= zone.gapMax + cell
+            previous, gaps = distance, gaps + 1
+        end
+    end
+    check(spaced and gaps >= 2 and zone.gapMin >= 300, "short floodplains recur only after long stretches of meadow")
     startFresh()
     local angle = math.rad(Config.heading.angleDeg[2])
     local y = zone.firstAt * math.cos(angle)

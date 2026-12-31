@@ -55,13 +55,10 @@ local function applyMount(key, P)
             local side = e.x >= P.x and 1 or -1
             P.swat = { side = side, time = 0, from = P.windup }
             Dino.kills = Dino.kills + 1
-            fx.event("impact", e.x, e.y, 1.2)
-            fx.shake(.2, .25)
-            fx.sound(Config.juice.hurtSound, .6)
             return side
         end
         P.onBullet = function(s)
-            fx.event("sparkle", s.x, s.y, .6)
+            fx.event("deflect", s.x, s.y, .4)
             return true
         end
     else
@@ -102,11 +99,12 @@ function M.useSkill(P)
     elseif d.active == "dash" then
         -- 三角龙冲刺：沿用冲锋机制，单独倍率（比似鸟龙加速慢）
         P:charge(d.chargeDur, d.chargeMul)
+        fx.event("stomp", P.x, P.y, .9)
         fx.shake(.12, .2)
     elseif d.active == "guard" then
         -- 甲龙：减速无敌
         P:guard(d.guardDur)
-        fx.event("impact", P.x, P.y, .8)
+        fx.event("stomp", P.x, P.y, 1.2)
         fx.shake(.12, .2)
     elseif d.active == "jump" then
         P:airborne(d.jumpDur, true)

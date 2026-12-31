@@ -110,6 +110,8 @@ end
 -- Is there a blocking obstacle at (x,y)? Used by T-Rex / Ankylo / Dein.
 local function blockingAt(T, x, y)
     if not T then return false end
+    local wood = T.woodAt(x, y, 1)
+    if wood then return true, wood end
     local items = T.items
     for i = 1, #items do
         local it = items[i]
@@ -586,7 +588,7 @@ local function updateFalls(dt)
             local recoil = math.sin(math.pi * drop) * e.side
             Host.entity.setLean(e.id, .065 * recoil, .15 * roll * e.side * (1 - skid), 0)
             if t >= c.fallTime and t - dt < c.fallTime then
-                fx.event("impact", x + e.side, y, .85)
+                fx.event("stomp", x + e.side, y, 1.35)
                 fx.shake(.13, .18)
                 fx.sound(Config.juice.hurtSound, .45)
             end
@@ -831,7 +833,8 @@ function Dino.update(dt, P, T)
                 if P.chargeT > 0 and (e.def or 0) > 0 then
                     -- 三角龙冲刺：撞飞可击杀的恐龙（甲龙 guard 不撞碎，只挡伤害）
                     Dino.kills = Dino.kills + 1
-                    fx.event("impact", e.x, e.y, 1)
+                    fx.event("stomp", e.x, e.y, 1.1)
+                    fx.shake(.14, .12)
                     removeAt(Dino.enemies, i)
                     goto continue
                 end

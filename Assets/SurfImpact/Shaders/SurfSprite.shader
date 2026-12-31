@@ -50,7 +50,7 @@ Shader "Surf/Sprite"
             sampler2D _MainTex;
             float4 _MainTex_ST;
             float4 _DinoBend; // world right, neck and tail displacement
-            float3 _DinoPose; // aspect ratio, signed inside-wing fold, feather tail curl
+            float4 _DinoPose; // aspect ratio, signed inside-wing fold, feather tail curl, guard seconds
             fixed4 _Color;
             fixed4 _DinoTint;
             fixed4 _DinoLift;
@@ -145,6 +145,18 @@ Shader "Surf/Sprite"
                     float3 model = lerp(float3(.68,.77,.88), float3(1.46,1.22,.91), sunlit);
                     c.rgb = c.rgb * lerp(1.0, model, _DinoSun.z)
                           + float3(.12,.085,.028) * edge * _DinoSun.z * opening;
+                #endif
+                #if defined(DINO_BEND)
+                    // A moving glint catches individual raised plates, leaving the seams dark.
+                    if (_DinoPose.w > 0)
+                    {
+                        float across = i.uv.y + .32 * abs(i.uv.x - .5);
+                        float sweep = abs(across - (1.6 * frac(_DinoPose.w * 1.1) - .25));
+                        float sheen = .18 + .32 * saturate(1 - sweep * 4) + .62 * saturate(1 - sweep * 17);
+                        float plate = smoothstep(.13, .74, albedo.g);
+                        float rim = saturate(c.a - tex2D(_MainTex, i.uv + float2(0,.018)).a);
+                        c.rgb += float3(1,.79,.38) * (plate * sheen + rim * .66) * saturate(_DinoPose.w * 5);
+                    }
                 #endif
                 // Additive light scaled by albedo, so lights brighten the art
                 // rather than washing it out. Quadratic falloff to zero at radius.

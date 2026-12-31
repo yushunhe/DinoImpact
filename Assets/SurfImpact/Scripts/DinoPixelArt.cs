@@ -223,7 +223,7 @@ namespace DinoImpact
                 case "turn_pickup": return PropSprite(name, 451, 926, 318, 222, 3.18f, .35f);
                 case "dizzy_stars": return DizzyOrbit();
                 case "dizzy_star": return DizzyStar();
-                case "charge_impact": return ChargeImpact();
+                case "charge_impact": return Get("charge_impact_0");
                 case "mushroom": return CutSprite(name, "Dino/encounter_props", 2172, 724, 922, 151, 1230, 445, 9.8f, .48f);
                 case "spring": return CutSprite(name, "Dino/encounter_props", 2172, 724, 40, 98, 592, 520, 2.925f, .4f);
                 case "fruit_energy": return EnergyFruit();
@@ -236,6 +236,8 @@ namespace DinoImpact
             }
             if (name.StartsWith("zzz_") && int.TryParse(name.Substring(4), out int sleepFrame))
                 return SleepZzz(name, sleepFrame);
+            if (name.StartsWith("charge_impact_") && int.TryParse(name.Substring(14), out int wake))
+                return ChargeImpact(wake);
             if (name.StartsWith("spores_") && int.TryParse(name.Substring(7), out int phase))
                 return SporeMist(phase);
             // Fall back to the species portrait if an action badge is missing.
@@ -1191,25 +1193,48 @@ namespace DinoImpact
             return c.ToSprite("spores_" + phase, 28f, new Vector2(.5f, .16f));
         }
 
-        static Sprite ChargeImpact()
+        static Sprite ChargeImpact(int frame)
         {
-            var c = new Canvas(64, 64);
-            var stream = new Color32(47, 132, 238, 90);
-            var wave = new Color32(78, 190, 255, 164);
-            var rim = new Color32(170, 229, 255, 220);
-            var gleam = new Color32(224, 249, 255, 235);
-            // Build a bow wave which opens into two tapered trails behind the head.
+            // In the trike's local frame the two brow horns sit 15 pixels either
+            // side of the nose. Split the wake there and keep the face clear.
+            var c = new Canvas(128, 152);
+            float time = frame / 16f;
             for (int side = -1; side <= 1; side += 2)
             {
-                c.Triangle(32, 58, 32 - side * 25, 40, 32 - side * 29, 3, stream);
-                c.Triangle(32, 56, 32 - side * 20, 43, 32 - side * 26, 15, wave);
-                c.Line(32, 57, 32 - side * 15, 52, 4, rim);
-                c.Line(32 - side * 15, 52, 32 - side * 23, 43, 3, rim);
-                c.Line(32 - side * 23, 43, 32 - side * 29, 25, 2, wave);
-                c.Line(32 - side * 25, 37, 32 - side * 31, 17, 1, rim);
+                for (int j = 0; j < 3; j++)
+                {
+                    float phase = (time + j * .31f + side * .12f + 1) % 1;
+                    float start = j == 0 ? 0 : phase * .65f;
+                    for (int i = 0; i <= 220; i++)
+                    {
+                        float t = i / 220f;
+                        float u = start + t * (1 - start);
+                        float spread = Mathf.Sin(u * Mathf.PI * .62f);
+                        float sway = Mathf.Sin((u - time + side * .08f) * Mathf.PI * 2);
+                        int x = 64 + side * Mathf.RoundToInt(14 + (27 + j * 7 + sway * 2) * spread);
+                        int y = Mathf.RoundToInt(137 - 132 * Mathf.Pow(u, 1.65f));
+                        float strength = Mathf.Sin(Mathf.PI * Mathf.Pow(t, .55f)) * (1 - t);
+                        if (j > 0) strength *= Mathf.Sin(phase * Mathf.PI) * .75f;
+                        float width = strength * (j == 0 ? 11 : 5);
+                        for (int k = 0; k < width; k++)
+                        {
+                            float alpha = (1 - k / width) * strength;
+                            var tint = k < 2 ? new Color(1, .98f, .8f, alpha) : new Color(1, .77f, .42f, alpha * .52f);
+                            c.Set(x - k * side, y - k, tint);
+                        }
+                    }
+                }
+                // Stagger flecks along both flanks so the streams travel backwards.
+                for (int i = 0; i < 28; i++)
+                {
+                    float u = (time + i * .382f + side * .1f + 1) % 1;
+                    int y = 136 - (int)(u * 125);
+                    int x = 64 + side * (24 + (int)(Mathf.Sqrt(u) * 18) + (i * 19 % 18));
+                    float opacity = Mathf.Sin(u * Mathf.PI);
+                    c.Line(x, y, x + side, y - 2 - i % 9, i % 5 == 0 ? 2 : 1, new Color(1, .92f, .66f, opacity));
+                }
             }
-            c.Line(25, 56, 39, 56, 2, gleam);
-            return c.ToSprite("charge_impact", 36f, new Vector2(.5f, .65f));
+            return c.ToSprite("charge_impact_" + frame, 48f, new Vector2(.5f, .8f));
         }
 
         static Sprite LifeFruit()

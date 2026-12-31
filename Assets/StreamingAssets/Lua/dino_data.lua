@@ -26,6 +26,13 @@ D.obstacles = {
     spring      = { sprite = "spring",      radius = .88, class = "jump", low = true },
 }
 
+-- tools/art/make_floodplain.py 的 384×384 原图坐标。只取倒木主干和树桩根部，避开倒影。
+D.floodplainWood = {
+    [0] = { x = 84, y = 252, endX = 162, endY = 232, radius = 7 },
+    [2] = { x = 139, y = 94, radius = 14 },
+    [3] = { x = 251, y = 121, radius = 18 },
+}
+
 D.grassDinos = { "comps", "trike", "ankylo", "para" }
 
 -- Offsets from each fruit. Even the narrowest gate has a straight exit.
